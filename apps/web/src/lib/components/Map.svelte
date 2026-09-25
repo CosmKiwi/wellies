@@ -11,20 +11,32 @@
 	import { onMount } from 'svelte';
 
 	let {
-		activeUtility = 'drinking',
+		selectedNetwork = null,
+		activeSystems = new Set([1, 2, 3]), // 1 = Potable, 2 = Stormwater, 3 = Wastewater
+		selectedHierarchy = null,
+		selectedMaterialCategories = new Set<number>(),
 		yearRange = [1870, 2026],
 		showUnknown = true,
 		showLeaks = true,
 		colorMode = 'default',
-		activeMaterialIds = new Set<number>(),
 		isLoading = false,
 		jobStatusData
+	}: {
+		selectedNetwork?: number | null;
+		activeSystems?: Set<number>;
+		selectedHierarchy?: number | null;
+		selectedMaterialCategories?: Set<number>;
+		yearRange?: [number, number];
+		showUnknown?: boolean;
+		showLeaks?: boolean;
+		colorMode?: string;
+		isLoading?: boolean;
+		jobStatusData?: any;
 	} = $props();
 
 	let canvas: HTMLCanvasElement;
 	let mapContainer: HTMLDivElement;
 
-	// Keep these as standard variables - NOT $state - to prevent effect re-trigger deadlocks
 	let deck: Deck | null = null;
 	let map: maplibregl.Map | null = null;
 
@@ -39,13 +51,21 @@
 		}
 	});
 
-	const UTILITY_COLORS: Record<string, [number, number, number, number]> = {
-		waste: [249, 115, 22, 220],
-		wastewater: [249, 115, 22, 220],
-		drinking: [59, 130, 246, 220],
-		potable: [59, 130, 246, 220],
-		storm: [34, 197, 94, 220],
-		stormwater: [34, 197, 94, 220]
+	// System Colors (Default view)
+	const SYSTEM_COLORS: Record<number, [number, number, number, number]> = {
+		1: [59, 130, 246, 230], // Drinking: Blue
+		2: [16, 185, 129, 230], // Storm: Emerald
+		3: [168, 85, 247, 230] // Waste: Purple
+	};
+
+	// Material Category Colors (Matches ControlPanel styling)
+	const MATERIAL_COLORS: Record<number, [number, number, number, number]> = {
+		1: [249, 115, 22, 230], // Ceramic / Clay: Orange
+		2: [245, 158, 11, 230], // Concrete: Amber
+		3: [168, 85, 247, 230], // Metal: Purple
+		4: [148, 163, 184, 210], // Other: Slate
+		5: [59, 130, 246, 230], // Plastic: Blue
+		6: [113, 113, 122, 180] // Unknown: Zinc
 	};
 
 	const COLORS: Record<string, [number, number, number, number]> = {
@@ -53,11 +73,7 @@
 		PURPLE: [168, 85, 247, 200],
 		YELLOW: [234, 179, 8, 200],
 		BLUE: [59, 130, 246, 200],
-		GRAY: [100, 116, 139, 150],
-		GREEN: [34, 197, 94, 200],
-		ORANGE: [249, 115, 22, 220],
-		DARK_RED: [220, 38, 38, 220],
-		UNKNOWN: [71, 85, 105, 150]
+		GRAY: [100, 116, 139, 150]
 	};
 
 	let initialViewState = {
@@ -95,7 +111,7 @@
 		);
 	}
 
-	// 1. Initialize MapLibre & Deck.gl once
+	// Initialize MapLibre & Deck.gl once
 	$effect(() => {
 		if (!canvas || !mapContainer || deck) return;
 
@@ -151,16 +167,13 @@
 		};
 	});
 
-	// 2. Reactively construct and update layers
+	// Reactively construct and update layers
 	$effect(() => {
 		if (!deck) return;
 
 		const activeLayers = [];
 
-		// Mount TileLayer once tile metadata is loaded
 		if (tileMeta) {
-			const targetSystemId = tileMeta.systemMap[activeUtility.toLowerCase()] ?? 1;
-			const networkColor = UTILITY_COLORS[activeUtility.toLowerCase()] || [59, 130, 246, 220];
 			const meta = tileMeta;
 
 			activeLayers.push(
@@ -170,7 +183,7 @@
 					minZoom: 11,
 					maxZoom: 16,
 					tileSize: 512,
-					refinementStrategy: 'best-available', // Prevents tiles from disappearing when zooming past z16
+					refinementStrategy: 'best-available',
 
 					getTileData: async (tile) => {
 						const res = await fetch(tile.url, { signal: tile.signal });
@@ -183,72 +196,138 @@
 						const { data } = props;
 						if (!data) return null;
 
-						const filterValues = new Float32Array(data.featureCount * 3);
+						const count = data.featureCount;
 
-						for (let i = 0; i < data.featureCount; i++) {
+						// 2-channel DataFilter: [isVisible (0 or 1), install_year]
+						const filterValues = new Float32Array(count * 2);
+						// Feature-level RGBA colors: 4 bytes per feature
+						const featureColors = new Uint8Array(count * 4);
+
+						for (let i = 0; i < count; i++) {
+							const netId = data.getUint8(i, 'network_id');
 							const sys = data.getUint8(i, 'system_type');
 							const yr = data.getUint16(i, 'install_year');
 							const matCat = data.getUint8(i, 'material_category');
+							const hier = data.getUint8(i, 'network_hierarchy');
 
-							filterValues[i * 3 + 0] = sys === targetSystemId ? 1 : 0;
-							filterValues[i * 3 + 1] = yr === 0 ? (showUnknown ? yearRange[0] : -1) : yr;
-							filterValues[i * 3 + 2] =
-								activeMaterialIds.size === 0 || activeMaterialIds.has(matCat) ? 1 : 0;
+							// 1. Strict Visibility Evaluation
+							const passesNetwork = selectedNetwork == null || netId === selectedNetwork;
+							const passesSystem = activeSystems.has(sys);
+							const passesHierarchy = selectedHierarchy == null || hier === selectedHierarchy;
+							const passesMaterial =
+								selectedMaterialCategories.size === 0 || selectedMaterialCategories.has(matCat);
+
+							const isYearUnknown = yr === 0;
+							const passesYear = isYearUnknown
+								? showUnknown
+								: yr >= yearRange[0] && yr <= yearRange[1];
+
+							const isVisible =
+								passesNetwork && passesSystem && passesHierarchy && passesMaterial && passesYear;
+
+							filterValues[i * 2 + 0] = isVisible ? 1 : 0;
+							filterValues[i * 2 + 1] = yr;
+
+							// 2. Palette Color Mapping
+							let rgba: [number, number, number, number] = [59, 130, 246, 230];
+
+							if (colorMode === 'material') {
+								rgba = MATERIAL_COLORS[matCat] || [148, 163, 184, 210];
+							} else if (colorMode === 'age') {
+								if (yr === 0) {
+									rgba = [100, 116, 139, 150];
+								} else {
+									const t = Math.max(0, Math.min(1, (yr - 1880) / (2026 - 1880)));
+									rgba = [
+										Math.round((1 - t) * 239 + t * 6),
+										Math.round((1 - t) * 68 + t * 182),
+										Math.round((1 - t) * 68 + t * 212),
+										230
+									];
+								}
+							} else {
+								// Default: System Type (Drinking: Blue, Storm: Emerald, Waste: Purple)
+								rgba = SYSTEM_COLORS[sys] || [59, 130, 246, 230];
+							}
+
+							featureColors[i * 4 + 0] = rgba[0];
+							featureColors[i * 4 + 1] = rgba[1];
+							featureColors[i * 4 + 2] = rgba[2];
+							featureColors[i * 4 + 3] = rgba[3];
 						}
 
 						return new PathLayer({
 							...props,
 							id: `${props.id}-path`,
 							data: {
-								length: data.featureCount,
+								length: count,
 								startIndices: data.startIndices,
 								attributes: {
 									getPath: { value: data.coordinates, size: 2 }
 								}
 							},
-							getFilterValue: (_: any, { index }: { index: number }) => [
-								filterValues[index * 3 + 0],
-								filterValues[index * 3 + 1],
-								filterValues[index * 3 + 2]
+							// Function accessor automatically broadcasts the feature color to all its vertices
+							getColor: (_: any, { index }: { index: number }) => [
+								featureColors[index * 4 + 0],
+								featureColors[index * 4 + 1],
+								featureColors[index * 4 + 2],
+								featureColors[index * 4 + 3]
 							],
-							getColor: networkColor,
-							getWidth: 2.2,
+							getFilterValue: (_: any, { index }: { index: number }) => [
+								filterValues[index * 2 + 0],
+								filterValues[index * 2 + 1]
+							],
+							getWidth: 2.5,
 							widthUnits: 'pixels',
+							widthMinPixels: 1.2,
 							capRounded: true,
 							jointRounded: true,
 							pickable: true,
 							autoHighlight: true,
 
-							extensions: [new DataFilterExtension({ filterSize: 3 })],
+							extensions: [new DataFilterExtension({ filterSize: 2 })],
 							filterRange: [
-								[0.5, 1.5],
-								[yearRange[0], yearRange[1]],
-								[0.5, 1.5]
-							]
+								[0.5, 1.5], // isVisible: must be 1
+								[-Infinity, Infinity]
+							],
+
+							updateTriggers: {
+								getColor: [colorMode, Array.from(activeSystems).sort().join(',')],
+								getFilterValue: [
+									selectedNetwork,
+									Array.from(activeSystems).sort().join(','),
+									selectedHierarchy,
+									Array.from(selectedMaterialCategories).sort().join(','),
+									yearRange[0],
+									yearRange[1],
+									showUnknown
+								]
+							}
 						});
 					},
 
 					updateTriggers: {
 						renderSubLayers: [
-							activeUtility,
-							yearRange,
+							selectedNetwork,
+							Array.from(activeSystems).sort().join(','),
+							selectedHierarchy,
+							Array.from(selectedMaterialCategories).sort().join(','),
+							yearRange[0],
+							yearRange[1],
 							showUnknown,
-							activeMaterialIds,
-							targetSystemId
+							colorMode
 						]
 					}
 				})
 			);
 		}
 
-		// Layer 2: Job Status (Leaks)
+		// Layer 2: Job Status (Active Leaks)
 		if (jobStatusData && showLeaks) {
-			const typeMapping: Record<string, string> = {
-				drinking: 'Potable Water',
-				potable: 'Potable Water',
-				waste: 'Waste Water',
-				storm: 'Storm Water'
-			};
+			const activeSystemNames = new Set<string>();
+			if (activeSystems.has(1)) activeSystemNames.add('Potable Water');
+			if (activeSystems.has(2)) activeSystemNames.add('Storm Water');
+			if (activeSystems.has(3)) activeSystemNames.add('Waste Water');
 
 			activeLayers.push(
 				new ScatterplotLayer({
@@ -294,13 +373,12 @@
 					extensions: [new DataFilterExtension({ filterSize: 1 })],
 					getFilterValue: (_: any, { index }: any) => {
 						const row = jobStatusData.table.get(index);
-						const expectedType = typeMapping[activeUtility];
-						return row?.watertype === expectedType || row?.watertype === 'Not stated' ? 1 : 0;
+						return activeSystemNames.has(row?.watertype) || row?.watertype === 'Not stated' ? 1 : 0;
 					},
 					filterRange: [1, 1],
 
 					updateTriggers: {
-						getFilterValue: [activeUtility]
+						getFilterValue: [Array.from(activeSystems).sort().join(',')]
 					}
 				})
 			);
