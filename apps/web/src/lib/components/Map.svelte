@@ -7,29 +7,45 @@
 	import maplibregl from 'maplibre-gl';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { parseSbufTile } from '$lib/loaders/sbuf';
+	import { loadTileMetadata, type TileMetadataContext } from '$lib/loaders/tileMetadata';
+	import { onMount } from 'svelte';
 
 	let {
-		activeUtility,
-		yearRange,
-		showUnknown,
-		showLeaks,
-		colorMode,
-		activeMaterials,
-		isLoading,
+		activeUtility = 'drinking',
+		yearRange = [1870, 2026],
+		showUnknown = true,
+		showLeaks = true,
+		colorMode = 'default',
+		activeMaterialIds = new Set<number>(),
+		isLoading = false,
 		jobStatusData
 	} = $props();
 
 	let canvas: HTMLCanvasElement;
 	let mapContainer: HTMLDivElement;
-	let deck: Deck;
-	let map: maplibregl.Map;
 
-	let initialViewState = {
-		longitude: 174.7762,
-		latitude: -41.2865,
-		zoom: 12,
-		pitch: 0,
-		bearing: 0
+	// Keep these as standard variables - NOT $state - to prevent effect re-trigger deadlocks
+	let deck: Deck | null = null;
+	let map: maplibregl.Map | null = null;
+
+	let tileMeta = $state<TileMetadataContext | null>(null);
+	let isLocating = $state(false);
+
+	onMount(async () => {
+		try {
+			tileMeta = await loadTileMetadata('new_zealand_water_pipes');
+		} catch (err) {
+			console.error('Failed to load tile metadata:', err);
+		}
+	});
+
+	const UTILITY_COLORS: Record<string, [number, number, number, number]> = {
+		waste: [249, 115, 22, 220],
+		wastewater: [249, 115, 22, 220],
+		drinking: [59, 130, 246, 220],
+		potable: [59, 130, 246, 220],
+		storm: [34, 197, 94, 220],
+		stormwater: [34, 197, 94, 220]
 	};
 
 	const COLORS: Record<string, [number, number, number, number]> = {
@@ -44,14 +60,13 @@
 		UNKNOWN: [71, 85, 105, 150]
 	};
 
-	const UTILITY_COLORS: Record<string, [number, number, number, number]> = {
-		waste: [249, 115, 22, 220], // Wastewater Orange
-		drinking: [59, 130, 246, 220], // Potable Blue
-		potable: [59, 130, 246, 220],
-		storm: [34, 197, 94, 220] // Stormwater Green
+	let initialViewState = {
+		longitude: 174.7762,
+		latitude: -41.2865,
+		zoom: 12,
+		pitch: 0,
+		bearing: 0
 	};
-
-	let isLocating = $state(false);
 
 	function zoomToLocation() {
 		if (!navigator.geolocation) return alert('Geolocation not supported');
@@ -80,7 +95,7 @@
 		);
 	}
 
-	// Initialize MapLibre & Deck.gl
+	// 1. Initialize MapLibre & Deck.gl once
 	$effect(() => {
 		if (!canvas || !mapContainer || deck) return;
 
@@ -97,12 +112,9 @@
 			canvas,
 			initialViewState,
 			controller: true,
-
 			getTooltip: ({ index, layer }: any) => {
 				if (index < 0 || !layer) return null;
-				const isLeak = layer.id === 'job_status';
-
-				if (isLeak && jobStatusData) {
+				if (layer.id === 'job_status' && jobStatusData) {
 					const row = jobStatusData.table?.get(index);
 					return {
 						html: `<div class="p-2 font-mono text-xs"><b class="text-red-400">ACTIVE LEAK</b><hr class="my-1 opacity-20"/>${row?.status || ''} | Priority: ${row?.priority || 'N/A'}</div>`,
@@ -114,12 +126,10 @@
 						}
 					};
 				}
-
 				return null;
 			},
-
 			onViewStateChange: ({ viewState }) => {
-				map.jumpTo({
+				map?.jumpTo({
 					center: [viewState.longitude, viewState.latitude],
 					zoom: viewState.zoom,
 					bearing: viewState.bearing,
@@ -129,71 +139,109 @@
 			layers: []
 		});
 
-		const resizeObserver = new ResizeObserver(() => map.resize());
+		const resizeObserver = new ResizeObserver(() => map?.resize());
 		resizeObserver.observe(mapContainer);
 
 		return () => {
 			resizeObserver.disconnect();
-			deck.finalize();
-			map.remove();
+			deck?.finalize();
+			map?.remove();
+			deck = null;
+			map = null;
 		};
 	});
 
-	// Reactively construct and update layers
+	// 2. Reactively construct and update layers
 	$effect(() => {
 		if (!deck) return;
 
 		const activeLayers = [];
 
-		// --- LAYER 1: .SBUF VECTOR TILES (NEW ZEALAND COMBINED NETWORK) ---
-		activeLayers.push(
-			new TileLayer({
-				id: 'tiles-nz-water-pipes',
-				data: '/tiles/new_zealand_water_pipes/{z}/{x}/{y}.sbuf',
-				minZoom: 11,
-				maxZoom: 16,
-				tileSize: 512,
+		// Mount TileLayer once tile metadata is loaded
+		if (tileMeta) {
+			const targetSystemId = tileMeta.systemMap[activeUtility.toLowerCase()] ?? 1;
+			const networkColor = UTILITY_COLORS[activeUtility.toLowerCase()] || [59, 130, 246, 220];
+			const meta = tileMeta;
 
-				getTileData: async (tile) => {
-					const res = await fetch(tile.url, { signal: tile.signal });
-					if (!res.ok) return null;
-					const buf = await res.arrayBuffer();
-					return parseSbufTile(buf, tile.index.x, tile.index.y, tile.index.z);
-				},
+			activeLayers.push(
+				new TileLayer({
+					id: 'tiles-nz-water-pipes',
+					data: '/tiles/new_zealand_water_pipes/{z}/{x}/{y}.sbuf',
+					minZoom: 11,
+					maxZoom: 16,
+					tileSize: 512,
+					refinementStrategy: 'best-available', // Prevents tiles from disappearing when zooming past z16
 
-				renderSubLayers: (props) => {
-					const { data } = props;
-					if (!data) return null;
+					getTileData: async (tile) => {
+						const res = await fetch(tile.url, { signal: tile.signal });
+						if (!res.ok) return null;
+						const buf = await res.arrayBuffer();
+						return parseSbufTile(buf, tile.index.x, tile.index.y, tile.index.z, meta.schema, 4096);
+					},
 
-					const networkColor = UTILITY_COLORS[activeUtility] || [59, 130, 246, 220];
+					renderSubLayers: (props) => {
+						const { data } = props;
+						if (!data) return null;
 
-					return new PathLayer({
-						...props,
-						id: `${props.id}-path`,
-						data: {
-							length: data.featureCount,
-							startIndices: data.startIndices,
-							attributes: {
-								getPath: { value: data.coordinates, size: 2 }
-							}
-						},
-						getColor: networkColor,
-						getWidth: 2.2,
-						widthUnits: 'pixels',
-						capRounded: true,
-						jointRounded: true,
-						pickable: true,
-						autoHighlight: true
-					});
-				},
+						const filterValues = new Float32Array(data.featureCount * 3);
 
-				updateTriggers: {
-					renderSubLayers: [activeUtility]
-				}
-			})
-		);
+						for (let i = 0; i < data.featureCount; i++) {
+							const sys = data.getUint8(i, 'system_type');
+							const yr = data.getUint16(i, 'install_year');
+							const matCat = data.getUint8(i, 'material_category');
 
-		// --- LAYER 2: JOB STATUS (LEAKS) ---
+							filterValues[i * 3 + 0] = sys === targetSystemId ? 1 : 0;
+							filterValues[i * 3 + 1] = yr === 0 ? (showUnknown ? yearRange[0] : -1) : yr;
+							filterValues[i * 3 + 2] =
+								activeMaterialIds.size === 0 || activeMaterialIds.has(matCat) ? 1 : 0;
+						}
+
+						return new PathLayer({
+							...props,
+							id: `${props.id}-path`,
+							data: {
+								length: data.featureCount,
+								startIndices: data.startIndices,
+								attributes: {
+									getPath: { value: data.coordinates, size: 2 }
+								}
+							},
+							getFilterValue: (_: any, { index }: { index: number }) => [
+								filterValues[index * 3 + 0],
+								filterValues[index * 3 + 1],
+								filterValues[index * 3 + 2]
+							],
+							getColor: networkColor,
+							getWidth: 2.2,
+							widthUnits: 'pixels',
+							capRounded: true,
+							jointRounded: true,
+							pickable: true,
+							autoHighlight: true,
+
+							extensions: [new DataFilterExtension({ filterSize: 3 })],
+							filterRange: [
+								[0.5, 1.5],
+								[yearRange[0], yearRange[1]],
+								[0.5, 1.5]
+							]
+						});
+					},
+
+					updateTriggers: {
+						renderSubLayers: [
+							activeUtility,
+							yearRange,
+							showUnknown,
+							activeMaterialIds,
+							targetSystemId
+						]
+					}
+				})
+			);
+		}
+
+		// Layer 2: Job Status (Leaks)
 		if (jobStatusData && showLeaks) {
 			const typeMapping: Record<string, string> = {
 				drinking: 'Potable Water',
@@ -270,17 +318,21 @@
 	<div
 		class="absolute top-4 right-4 z-20 rounded-md border border-slate-800 bg-slate-950/80 px-3 py-1.5 text-[10px] font-bold tracking-widest text-slate-200 uppercase backdrop-blur-sm"
 	>
-		{#if isLoading}
-			<span class="animate-pulse text-orange-400">Loading Pipes...</span>
+		{#if !tileMeta}
+			<span class="animate-pulse text-orange-400">Loading Metadata...</span>
+		{:else if isLoading}
+			<span class="animate-pulse text-blue-400">Loading Pipes...</span>
 		{:else}
 			<span class="text-emerald-400">Tiles Active</span>
 		{/if}
 	</div>
+
 	<button
 		onclick={zoomToLocation}
 		class="absolute right-6 bottom-12 z-20 cursor-pointer rounded-full border border-slate-800 bg-slate-900/80 p-4 text-blue-400 shadow-2xl backdrop-blur-xl transition-all hover:text-white active:scale-95 sm:bottom-12 {isLocating
 			? 'animate-pulse text-blue-500'
 			: ''}"
+		aria-label="Zoom to current location"
 	>
 		<svg
 			xmlns="http://www.w3.org/2000/svg"

@@ -1,3 +1,4 @@
+<!-- apps/web/src/lib/components/ControlPanel.svelte -->
 <script lang="ts">
 	import * as ToggleGroup from '$lib/components/ui/toggle-group/index.js';
 	import { Switch } from '$lib/components/ui/switch/index.js';
