@@ -24,6 +24,7 @@ export function createNewZealandWaterPipeLayer(
 		tileSize: 512,
 
 		getTileData: async (tile) => {
+			if (!tile.url) return null;
 			const res = await fetch(tile.url, { signal: tile.signal });
 			if (!res.ok) return null;
 			const buf = await res.arrayBuffer();

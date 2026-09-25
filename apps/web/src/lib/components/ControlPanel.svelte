@@ -1,12 +1,13 @@
 <!-- apps/web/src/lib/components/ControlPanel.svelte -->
 <script lang="ts">
+	import { SvelteSet } from 'svelte/reactivity';
 	import DualRangeSlider from '$lib/components/DualRangeSlider.svelte';
 
 	let {
-		selectedNetwork = $bindable(null),
-		activeSystems = $bindable(new Set([1, 2, 3])), // 1 = Potable, 2 = Stormwater, 3 = Wastewater
-		selectedHierarchy = $bindable(null),
-		selectedMaterialCategories = $bindable(new Set()),
+		selectedNetworks = $bindable(new SvelteSet()),
+		activeSystems = $bindable(new SvelteSet([1, 2, 3])),
+		selectedHierarchies = $bindable(new SvelteSet()),
+		selectedMaterialCategories = $bindable(new SvelteSet()),
 		yearRange = $bindable([1870, 2026]),
 		showUnknown = $bindable(true),
 		showLeaks = $bindable(true),
@@ -16,10 +17,10 @@
 		isLoading = false,
 		showDisclaimer = $bindable(false)
 	}: {
-		selectedNetwork: number | null;
-		activeSystems: Set<number>;
-		selectedHierarchy: number | null;
-		selectedMaterialCategories: Set<number>;
+		selectedNetworks: SvelteSet<number>;
+		activeSystems: SvelteSet<number>;
+		selectedHierarchies: SvelteSet<number>;
+		selectedMaterialCategories: SvelteSet<number>;
 		yearRange: [number, number];
 		showUnknown: boolean;
 		showLeaks: boolean;
@@ -31,8 +32,9 @@
 	} = $props();
 
 	let isPanelOpen = $state(true);
+	let isNetworkMenuOpen = $state(false);
+	let isHierarchyMenuOpen = $state(false);
 
-	// Dynamic taxonomies derived directly from taxonomy.json
 	let networks = $derived(
 		taxonomy?.network_id
 			? Object.entries(taxonomy.network_id).map(([k, v]: [string, any]) => ({
@@ -60,60 +62,77 @@
 			: []
 	);
 
-	// Toggle a system type (Drinking: 1, Storm: 2, Waste: 3)
+	// Mutate SvelteSet directly without re-assigning
 	function toggleSystem(id: number) {
-		const next = new Set(activeSystems);
-		if (next.has(id)) {
-			if (next.size > 1) {
-				next.delete(id);
-			}
+		if (activeSystems.has(id)) {
+			activeSystems.delete(id);
 		} else {
-			next.add(id);
+			activeSystems.add(id);
 		}
-		activeSystems = next;
 	}
 
-	// Material theme coloring matching original visual aesthetics
+	function toggleNetwork(id: number | null) {
+		if (id === null) {
+			selectedNetworks.clear();
+			return;
+		}
+		if (selectedNetworks.has(id)) {
+			selectedNetworks.delete(id);
+		} else {
+			selectedNetworks.add(id);
+		}
+	}
+
+	function toggleHierarchy(id: number | null) {
+		if (id === null) {
+			selectedHierarchies.clear();
+			return;
+		}
+		if (selectedHierarchies.has(id)) {
+			selectedHierarchies.delete(id);
+		} else {
+			selectedHierarchies.add(id);
+		}
+	}
+
+	function toggleMaterial(id: number) {
+		if (selectedMaterialCategories.has(id)) {
+			selectedMaterialCategories.delete(id);
+		} else {
+			selectedMaterialCategories.add(id);
+		}
+	}
+
 	const MATERIAL_STYLES: Record<number, { active: string; idle: string }> = {
 		1: {
 			active: 'border-orange-500 bg-orange-500/20 text-orange-400',
 			idle: 'border-slate-700 bg-slate-800 text-slate-500'
-		}, // Ceramic
+		},
 		2: {
 			active: 'border-amber-500 bg-amber-500/20 text-amber-400',
 			idle: 'border-slate-700 bg-slate-800 text-slate-500'
-		}, // Concrete
+		},
 		3: {
 			active: 'border-purple-500 bg-purple-500/20 text-purple-400',
 			idle: 'border-slate-700 bg-slate-800 text-slate-500'
-		}, // Metal
+		},
 		4: {
 			active: 'border-slate-500 bg-slate-600/50 text-slate-300',
 			idle: 'border-slate-700 bg-slate-800 text-slate-500'
-		}, // Other
+		},
 		5: {
 			active: 'border-blue-500 bg-blue-500/20 text-blue-400',
 			idle: 'border-slate-700 bg-slate-800 text-slate-500'
-		}, // Plastic
+		},
 		6: {
 			active: 'border-zinc-500 bg-zinc-600/30 text-zinc-400',
 			idle: 'border-slate-700 bg-slate-800 text-slate-500'
-		} // Unknown
+		}
 	};
 
-	function toggleMaterial(id: number) {
-		const next = new Set(selectedMaterialCategories);
-		if (next.has(id)) next.delete(id);
-		else next.add(id);
-		selectedMaterialCategories = next;
-	}
-
-	// SVG Path generation from the reactive .sagg histogram
 	let chartData = $derived.by(() => {
 		const bins = stats.histogram || [];
-		if (bins.length === 0) {
-			return { pathData: '', startPct: 0, endPct: 100 };
-		}
+		if (bins.length === 0) return { pathData: '', startPct: 0, endPct: 100 };
 
 		const maxVal = Math.max(...bins, 1);
 		const points = bins.map((val: number, i: number) => {
@@ -130,6 +149,16 @@
 		return { pathData, startPct, endPct };
 	});
 </script>
+
+<svelte:window
+	onclick={(e) => {
+		const target = e.target as HTMLElement;
+		if (!target.closest('.dropdown-container')) {
+			isNetworkMenuOpen = false;
+			isHierarchyMenuOpen = false;
+		}
+	}}
+/>
 
 <div
 	class="
@@ -181,25 +210,99 @@
 	</div>
 
 	<div class="hide-scroll flex-1 overflow-y-auto {isPanelOpen ? 'block' : 'max-sm:hidden'} pr-1">
-		<!-- Network Scope Selector (Taxonomy Driven) -->
-		<div class="mb-4 space-y-1">
-			<label
-				for="network-select"
-				class="text-[10px] font-bold tracking-widest text-slate-500 uppercase">Network Scope</label
+		<!-- Multi-select Network Scope -->
+		<div class="dropdown-container relative mb-4 space-y-1">
+			<span class="text-[10px] font-bold tracking-widest text-slate-500 uppercase"
+				>Network Scope</span
 			>
-			<select
-				id="network-select"
-				bind:value={selectedNetwork}
-				class="w-full cursor-pointer appearance-none rounded-xl border border-slate-700 bg-slate-800 p-2 text-xs font-semibold text-slate-200 outline-none focus:border-blue-500"
+			<button
+				type="button"
+				onclick={() => {
+					isNetworkMenuOpen = !isNetworkMenuOpen;
+					isHierarchyMenuOpen = false;
+				}}
+				class="flex w-full items-center justify-between rounded-xl border border-slate-700 bg-slate-800 p-2 text-xs font-semibold text-slate-200 outline-none hover:border-slate-600"
 			>
-				<option value={null}>🇳🇿 All New Zealand</option>
-				{#each networks as net}
-					<option value={net.id}>{net.label}</option>
+				<span class="truncate">
+					{selectedNetworks.size === 0
+						? '🇳🇿 All New Zealand'
+						: `${selectedNetworks.size} Network${selectedNetworks.size > 1 ? 's' : ''} Selected`}
+				</span>
+				<svg
+					xmlns="http://www.w3.org/2000/svg"
+					width="16"
+					height="16"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					class="text-slate-400 transition-transform {isNetworkMenuOpen ? 'rotate-180' : ''}"
+				>
+					<path d="m6 9 6 6 6-6" />
+				</svg>
+			</button>
+
+			<div
+				class="absolute top-full left-0 z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-slate-700 bg-slate-900/95 p-1 shadow-2xl backdrop-blur-xl"
+				class:hidden={!isNetworkMenuOpen}
+			>
+				<button
+					type="button"
+					onclick={() => toggleNetwork(null)}
+					class="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors {selectedNetworks.size ===
+					0
+						? 'bg-blue-600/20 font-bold text-blue-400'
+						: 'text-slate-300 hover:bg-slate-800'}"
+				>
+					<span>🇳🇿 All New Zealand</span>
+					{#if selectedNetworks.size === 0}
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							width="14"
+							height="14"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2.5"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							class="text-blue-400"><path d="M20 6 9 17l-5-5" /></svg
+						>
+					{/if}
+				</button>
+				<!-- Keyed each block -->
+				{#each networks as net (net.id)}
+					{@const isSelected = selectedNetworks.has(net.id)}
+					<button
+						type="button"
+						onclick={() => toggleNetwork(net.id)}
+						class="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors {isSelected
+							? 'bg-blue-600/20 font-bold text-blue-400'
+							: 'text-slate-300 hover:bg-slate-800'}"
+					>
+						<span>{net.label}</span>
+						{#if isSelected}
+							<svg
+								xmlns="http://www.w3.org/2000/svg"
+								width="14"
+								height="14"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2.5"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								class="text-blue-400"><path d="M20 6 9 17l-5-5" /></svg
+							>
+						{/if}
+					</button>
 				{/each}
-			</select>
+			</div>
 		</div>
 
-		<!-- 3-Way Independent System Toggles (Potable: 1, Waste: 3, Storm: 2) -->
+		<!-- 3-Way System Type Toggles -->
 		<div class="mb-6 grid grid-cols-3 gap-1 rounded-xl border border-slate-800 bg-slate-900 p-1">
 			<button
 				type="button"
@@ -218,7 +321,7 @@
 				class="rounded-lg py-1.5 text-center text-[10px] font-bold tracking-widest uppercase transition-all {activeSystems.has(
 					3
 				)
-					? 'bg-purple-600 text-white shadow-sm'
+					? 'bg-orange-600 text-white shadow-sm'
 					: 'text-slate-500 hover:text-slate-300'}"
 			>
 				Waste
@@ -229,7 +332,7 @@
 				class="rounded-lg py-1.5 text-center text-[10px] font-bold tracking-widest uppercase transition-all {activeSystems.has(
 					2
 				)
-					? 'bg-cyan-600 text-white shadow-sm'
+					? 'bg-emerald-600 text-white shadow-sm'
 					: 'text-slate-500 hover:text-slate-300'}"
 			>
 				Storm
@@ -279,7 +382,7 @@
 				<div class="relative inline-flex items-center">
 					<input type="checkbox" bind:checked={showUnknown} class="peer sr-only" />
 					<div
-						class="h-5 w-9 rounded-full bg-slate-800 transition-colors peer-checked:bg-blue-600 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 after:absolute after:top-[2px] after:left-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-all after:content-[''] peer-checked:after:translate-x-4"
+						class="h-5 w-9 rounded-full bg-slate-800 transition-colors peer-checked:bg-blue-600 after:absolute after:top-[2px] after:left-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-all peer-checked:after:translate-x-4"
 					></div>
 				</div>
 			</label>
@@ -290,31 +393,103 @@
 				<div class="relative inline-flex items-center">
 					<input type="checkbox" bind:checked={showLeaks} class="peer sr-only" />
 					<div
-						class="h-5 w-9 rounded-full bg-slate-800 transition-colors peer-checked:bg-blue-600 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 after:absolute after:top-[2px] after:left-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-all after:content-[''] peer-checked:after:translate-x-4"
+						class="h-5 w-9 rounded-full bg-slate-800 transition-colors peer-checked:bg-blue-600 after:absolute after:top-[2px] after:left-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-all peer-checked:after:translate-x-4"
 					></div>
 				</div>
 			</label>
 		</div>
 
-		<!-- Network Hierarchy Selector -->
-		<div class="mb-6 space-y-1">
-			<label
-				for="hierarchy-select"
-				class="text-[10px] font-bold tracking-widest text-slate-500 uppercase">Hierarchy</label
+		<!-- Multi-select Hierarchy -->
+		<div class="dropdown-container relative mb-6 space-y-1">
+			<span class="text-[10px] font-bold tracking-widest text-slate-500 uppercase">Hierarchy</span>
+			<button
+				type="button"
+				onclick={() => {
+					isHierarchyMenuOpen = !isHierarchyMenuOpen;
+					isNetworkMenuOpen = false;
+				}}
+				class="flex w-full items-center justify-between rounded-xl border border-slate-700 bg-slate-800 p-2 text-xs font-semibold text-slate-200 outline-none hover:border-slate-600"
 			>
-			<select
-				id="hierarchy-select"
-				bind:value={selectedHierarchy}
-				class="w-full cursor-pointer appearance-none rounded-xl border border-slate-700 bg-slate-800 p-2 text-xs font-semibold text-slate-200 outline-none focus:border-blue-500"
+				<span class="truncate">
+					{selectedHierarchies.size === 0
+						? 'All Hierarchies'
+						: `${selectedHierarchies.size} Hierarch${selectedHierarchies.size > 1 ? 'ies' : 'y'} Selected`}
+				</span>
+				<svg
+					xmlns="http://www.w3.org/2000/svg"
+					width="16"
+					height="16"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					class="text-slate-400 transition-transform {isHierarchyMenuOpen ? 'rotate-180' : ''}"
+				>
+					<path d="m6 9 6 6 6-6" />
+				</svg>
+			</button>
+
+			<div
+				class="absolute top-full left-0 z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-slate-700 bg-slate-900/95 p-1 shadow-2xl backdrop-blur-xl"
+				class:hidden={!isHierarchyMenuOpen}
 			>
-				<option value={null}>All Hierarchies</option>
-				{#each hierarchies as h}
-					<option value={h.id}>{h.label}</option>
+				<button
+					type="button"
+					onclick={() => toggleHierarchy(null)}
+					class="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors {selectedHierarchies.size ===
+					0
+						? 'bg-blue-600/20 font-bold text-blue-400'
+						: 'text-slate-300 hover:bg-slate-800'}"
+				>
+					<span>All Hierarchies</span>
+					{#if selectedHierarchies.size === 0}
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							width="14"
+							height="14"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2.5"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							class="text-blue-400"><path d="M20 6 9 17l-5-5" /></svg
+						>
+					{/if}
+				</button>
+				<!-- Keyed each block -->
+				{#each hierarchies as h (h.id)}
+					{@const isSelected = selectedHierarchies.has(h.id)}
+					<button
+						type="button"
+						onclick={() => toggleHierarchy(h.id)}
+						class="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors {isSelected
+							? 'bg-blue-600/20 font-bold text-blue-400'
+							: 'text-slate-300 hover:bg-slate-800'}"
+					>
+						<span>{h.label}</span>
+						{#if isSelected}
+							<svg
+								xmlns="http://www.w3.org/2000/svg"
+								width="14"
+								height="14"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2.5"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								class="text-blue-400"><path d="M20 6 9 17l-5-5" /></svg
+							>
+						{/if}
+					</button>
 				{/each}
-			</select>
+			</div>
 		</div>
 
-		<!-- Taxonomy-Driven Material Categories -->
+		<!-- Material Categories -->
 		<div class="mb-6">
 			<div class="mb-2 flex items-center justify-between">
 				<span class="text-xs font-bold tracking-widest text-slate-400 uppercase"
@@ -323,7 +498,7 @@
 				{#if selectedMaterialCategories.size > 0}
 					<button
 						type="button"
-						onclick={() => (selectedMaterialCategories = new Set())}
+						onclick={() => selectedMaterialCategories.clear()}
 						class="text-[9px] text-blue-400 hover:underline"
 					>
 						Reset
@@ -331,7 +506,8 @@
 				{/if}
 			</div>
 			<div class="flex flex-wrap gap-1.5">
-				{#each materialCategories as mat}
+				<!-- Keyed each block -->
+				{#each materialCategories as mat (mat.id)}
 					{@const active = selectedMaterialCategories.has(mat.id)}
 					{@const style = MATERIAL_STYLES[mat.id] || MATERIAL_STYLES[4]}
 					<button
@@ -359,8 +535,8 @@
 				bind:value={colorMode}
 				class="w-full cursor-pointer appearance-none rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-xs text-slate-200 outline-none focus:border-blue-500"
 			>
-				<option value="default">Standard Blue</option>
-				<option value="age">Asset Age (Heatmap)</option>
+				<option value="default">System</option>
+				<option value="age">Asset Age</option>
 				<option value="material">Material Class</option>
 			</select>
 		</div>

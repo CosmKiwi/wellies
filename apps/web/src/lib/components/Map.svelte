@@ -11,9 +11,9 @@
 	import { onMount } from 'svelte';
 
 	let {
-		selectedNetwork = null,
+		selectedNetworks = new Set<number>(),
 		activeSystems = new Set([1, 2, 3]), // 1 = Potable, 2 = Stormwater, 3 = Wastewater
-		selectedHierarchy = null,
+		selectedHierarchies = new Set<number>(),
 		selectedMaterialCategories = new Set<number>(),
 		yearRange = [1870, 2026],
 		showUnknown = true,
@@ -22,9 +22,9 @@
 		isLoading = false,
 		jobStatusData
 	}: {
-		selectedNetwork?: number | null;
+		selectedNetworks?: Set<number>;
 		activeSystems?: Set<number>;
-		selectedHierarchy?: number | null;
+		selectedHierarchies?: Set<number>;
 		selectedMaterialCategories?: Set<number>;
 		yearRange?: [number, number];
 		showUnknown?: boolean;
@@ -51,30 +51,32 @@
 		}
 	});
 
-	// System Colors (Default view)
+	// Restored System Colors
 	const SYSTEM_COLORS: Record<number, [number, number, number, number]> = {
-		1: [59, 130, 246, 230], // Drinking: Blue
-		2: [16, 185, 129, 230], // Storm: Emerald
-		3: [168, 85, 247, 230] // Waste: Purple
+		1: [59, 130, 246, 220], // Potable: Blue
+		2: [34, 197, 94, 220], // Stormwater: Vivid Green
+		3: [249, 115, 22, 220] // Wastewater: Orange
 	};
 
-	// Material Category Colors (Matches ControlPanel styling)
+	// Material Category Colors
 	const MATERIAL_COLORS: Record<number, [number, number, number, number]> = {
-		1: [249, 115, 22, 230], // Ceramic / Clay: Orange
-		2: [245, 158, 11, 230], // Concrete: Amber
-		3: [168, 85, 247, 230], // Metal: Purple
-		4: [148, 163, 184, 210], // Other: Slate
-		5: [59, 130, 246, 230], // Plastic: Blue
+		1: [249, 115, 22, 220], // Ceramic / Clay: Orange
+		2: [245, 158, 11, 220], // Concrete: Amber
+		3: [168, 85, 247, 220], // Metal: Purple
+		4: [148, 163, 184, 200], // Other: Slate
+		5: [59, 130, 246, 220], // Plastic: Blue
 		6: [113, 113, 122, 180] // Unknown: Zinc
 	};
 
-	const COLORS: Record<string, [number, number, number, number]> = {
-		RED: [239, 68, 68, 200],
-		PURPLE: [168, 85, 247, 200],
-		YELLOW: [234, 179, 8, 200],
-		BLUE: [59, 130, 246, 200],
-		GRAY: [100, 116, 139, 150]
-	};
+	// Multi-Stop Rainbow Asset Age Palette
+	function getAgeColor(yr: number): [number, number, number, number] {
+		if (yr === 0) return [100, 116, 139, 140]; // Slate for unknown
+		if (yr < 1920) return [220, 38, 38, 230]; // Deep Red (< 1920)
+		if (yr < 1950) return [234, 88, 12, 230]; // Vivid Orange (1920 - 1950)
+		if (yr < 1975) return [234, 179, 8, 230]; // Bright Yellow (1950 - 1975)
+		if (yr < 2000) return [34, 197, 94, 230]; // Bright Green (1975 - 2000)
+		return [6, 182, 212, 230]; // Cyan (2000+)
+	}
 
 	let initialViewState = {
 		longitude: 174.7762,
@@ -111,7 +113,7 @@
 		);
 	}
 
-	// Initialize MapLibre & Deck.gl once
+	// 1. Initialize MapLibre & Deck.gl once
 	$effect(() => {
 		if (!canvas || !mapContainer || deck) return;
 
@@ -167,7 +169,7 @@
 		};
 	});
 
-	// Reactively construct and update layers
+	// 2. Reactively construct and update layers
 	$effect(() => {
 		if (!deck) return;
 
@@ -185,22 +187,30 @@
 					tileSize: 512,
 					refinementStrategy: 'best-available',
 
+					// Lift extensions and filterRange to TileLayer for GPU uniform propagation
+					extensions: [new DataFilterExtension({ filterSize: 2 })],
+					filterRange: [
+						[0.5, 1.5], // Channel 0: Categorical pass flag
+						[yearRange[0], yearRange[1]] // Channel 1: Hardware GPU clipping
+					],
+
 					getTileData: async (tile) => {
+						if (!tile.url) return null;
 						const res = await fetch(tile.url, { signal: tile.signal });
 						if (!res.ok) return null;
 						const buf = await res.arrayBuffer();
 						return parseSbufTile(buf, tile.index.x, tile.index.y, tile.index.z, meta.schema, 4096);
 					},
 
-					renderSubLayers: (props) => {
+					renderSubLayers: (props: any) => {
 						const { data } = props;
 						if (!data) return null;
 
 						const count = data.featureCount;
 
-						// 2-channel DataFilter: [isVisible (0 or 1), install_year]
+						// Channel 0: GPU Boolean Pass Flag (Scope, Hierarchy, Material, Unknown check)
+						// Channel 1: Install Year (Filtered natively on the GPU via filterRange)
 						const filterValues = new Float32Array(count * 2);
-						// Feature-level RGBA colors: 4 bytes per feature
 						const featureColors = new Uint8Array(count * 4);
 
 						for (let i = 0; i < count; i++) {
@@ -210,44 +220,29 @@
 							const matCat = data.getUint8(i, 'material_category');
 							const hier = data.getUint8(i, 'network_hierarchy');
 
-							// 1. Strict Visibility Evaluation
-							const passesNetwork = selectedNetwork == null || netId === selectedNetwork;
+							const passesNetwork = selectedNetworks.size === 0 || selectedNetworks.has(netId);
 							const passesSystem = activeSystems.has(sys);
-							const passesHierarchy = selectedHierarchy == null || hier === selectedHierarchy;
+							const passesHierarchy =
+								selectedHierarchies.size === 0 || selectedHierarchies.has(hier);
 							const passesMaterial =
 								selectedMaterialCategories.size === 0 || selectedMaterialCategories.has(matCat);
 
-							const isYearUnknown = yr === 0;
-							const passesYear = isYearUnknown
-								? showUnknown
-								: yr >= yearRange[0] && yr <= yearRange[1];
-
+							const passesUnknown = yr !== 0 || showUnknown;
 							const isVisible =
-								passesNetwork && passesSystem && passesHierarchy && passesMaterial && passesYear;
+								passesNetwork && passesSystem && passesHierarchy && passesMaterial && passesUnknown;
 
 							filterValues[i * 2 + 0] = isVisible ? 1 : 0;
-							filterValues[i * 2 + 1] = yr;
+							// If yr == 0, map to mid-range so Channel 1 doesn't reject it when showUnknown is active
+							filterValues[i * 2 + 1] = yr === 0 ? (yearRange[0] + yearRange[1]) / 2 : yr;
 
-							// 2. Palette Color Mapping
-							let rgba: [number, number, number, number] = [59, 130, 246, 230];
-
+							// Color selection
+							let rgba: [number, number, number, number];
 							if (colorMode === 'material') {
 								rgba = MATERIAL_COLORS[matCat] || [148, 163, 184, 210];
 							} else if (colorMode === 'age') {
-								if (yr === 0) {
-									rgba = [100, 116, 139, 150];
-								} else {
-									const t = Math.max(0, Math.min(1, (yr - 1880) / (2026 - 1880)));
-									rgba = [
-										Math.round((1 - t) * 239 + t * 6),
-										Math.round((1 - t) * 68 + t * 182),
-										Math.round((1 - t) * 68 + t * 212),
-										230
-									];
-								}
+								rgba = getAgeColor(yr);
 							} else {
-								// Default: System Type (Drinking: Blue, Storm: Emerald, Waste: Purple)
-								rgba = SYSTEM_COLORS[sys] || [59, 130, 246, 230];
+								rgba = SYSTEM_COLORS[sys] || [59, 130, 246, 220];
 							}
 
 							featureColors[i * 4 + 0] = rgba[0];
@@ -256,8 +251,7 @@
 							featureColors[i * 4 + 3] = rgba[3];
 						}
 
-						return new PathLayer({
-							...props,
+						return new PathLayer(props, {
 							id: `${props.id}-path`,
 							data: {
 								length: count,
@@ -266,7 +260,6 @@
 									getPath: { value: data.coordinates, size: 2 }
 								}
 							},
-							// Function accessor automatically broadcasts the feature color to all its vertices
 							getColor: (_: any, { index }: { index: number }) => [
 								featureColors[index * 4 + 0],
 								featureColors[index * 4 + 1],
@@ -277,7 +270,7 @@
 								filterValues[index * 2 + 0],
 								filterValues[index * 2 + 1]
 							],
-							getWidth: 2.5,
+							getWidth: 2.2,
 							widthUnits: 'pixels',
 							widthMinPixels: 1.2,
 							capRounded: true,
@@ -287,35 +280,33 @@
 
 							extensions: [new DataFilterExtension({ filterSize: 2 })],
 							filterRange: [
-								[0.5, 1.5], // isVisible: must be 1
-								[-Infinity, Infinity]
+								[0.5, 1.5], // Channel 0: Must pass visibility check
+								[yearRange[0], yearRange[1]] // Channel 1: Hardware GPU clipping
 							],
 
 							updateTriggers: {
 								getColor: [colorMode, Array.from(activeSystems).sort().join(',')],
 								getFilterValue: [
-									selectedNetwork,
+									Array.from(selectedNetworks).sort().join(','),
 									Array.from(activeSystems).sort().join(','),
-									selectedHierarchy,
+									Array.from(selectedHierarchies).sort().join(','),
 									Array.from(selectedMaterialCategories).sort().join(','),
-									yearRange[0],
-									yearRange[1],
 									showUnknown
 								]
 							}
-						});
+						} as any);
 					},
 
 					updateTriggers: {
 						renderSubLayers: [
-							selectedNetwork,
+							Array.from(selectedNetworks).sort().join(','),
 							Array.from(activeSystems).sort().join(','),
-							selectedHierarchy,
+							Array.from(selectedHierarchies).sort().join(','),
 							Array.from(selectedMaterialCategories).sort().join(','),
-							yearRange[0],
-							yearRange[1],
 							showUnknown,
-							colorMode
+							colorMode,
+							yearRange[0],
+							yearRange[1]
 						]
 					}
 				})
@@ -344,7 +335,7 @@
 
 					getFillColor: (_: any, { index, target }: any) => {
 						const row = jobStatusData.table.get(index);
-						if (!row) return COLORS.GRAY;
+						if (!row) return [100, 116, 139, 150];
 						const p = (row.priority || '').toLowerCase();
 						if (p === 'urgent') {
 							target[0] = 220;
