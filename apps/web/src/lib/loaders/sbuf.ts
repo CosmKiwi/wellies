@@ -20,9 +20,9 @@ export interface ParsedSbufTile {
 	getUint8: (featureIndex: number, colName: string) => number;
 	getUint16: (featureIndex: number, colName: string) => number;
 	getUint32: (featureIndex: number, colName: string) => number;
+	getString: (featureIndex: number, colName: string) => string | null;
 }
 
-/** Tile boundary helper in WGS84 - identical to your working version */
 function tileToBBox(x: number, y: number, z: number) {
 	const n = Math.PI - (2 * Math.PI * y) / Math.pow(2, z);
 	const minLng = (x / Math.pow(2, z)) * 360 - 180;
@@ -53,8 +53,9 @@ export function parseSbufTile(
 	extent = 4096
 ): ParsedSbufTile {
 	const view = new DataView(buffer);
+	const bytes = new Uint8Array(buffer);
+	const textDecoder = new TextDecoder('utf-8');
 
-	// 1. Verify Magic
 	const magic = String.fromCharCode(
 		view.getUint8(0),
 		view.getUint8(1),
@@ -69,18 +70,21 @@ export function parseSbufTile(
 
 	let offset = 16;
 
-	// 2. Start Indices Table
+	// Start Indices Table
 	const startIndices = new Uint32Array(buffer.slice(offset, offset + featureCount * 4));
 	offset += featureCount * 4;
 
-	// 3. Raw Quantized Coordinates
+	// Raw Coordinates
 	const rawCoords = new Int16Array(buffer.slice(offset, offset + vertexCount * 2 * 2));
 	offset += vertexCount * 2 * 2;
 
-	// 4. Properties Offset (follows coordinates table)
+	// Properties Offset
 	const propertiesOffset = offset;
 
-	// 5. Project Quantized to World Coordinates [lng, lat] using tileToBBox
+	// String Table Offset
+	const stringTableOffset = propertiesOffset + featureCount * stride;
+
+	// Coordinates to Lng/Lat
 	const { minLng, maxLng, minLat, maxLat } = tileToBBox(x, y, z);
 	const lngSpan = maxLng - minLng;
 	const latSpan = maxLat - minLat;
@@ -95,6 +99,23 @@ export function parseSbufTile(
 	}
 
 	const columns = schema?.columns || {};
+
+	function readStringAt(relativeOffset: number): string | null {
+		if (relativeOffset === 0xffffffff || relativeOffset >= buffer.byteLength - stringTableOffset) {
+			return null;
+		}
+
+		const absStart = stringTableOffset + relativeOffset;
+		if (absStart >= buffer.byteLength) return null;
+
+		let end = absStart;
+		while (end < buffer.byteLength && bytes[end] !== 0) {
+			end++;
+		}
+
+		if (end === absStart) return null;
+		return textDecoder.decode(bytes.subarray(absStart, end));
+	}
 
 	return {
 		featureCount,
@@ -112,6 +133,12 @@ export function parseSbufTile(
 		getUint32: (i: number, col: string) => {
 			const def = columns[col];
 			return def ? view.getUint32(propertiesOffset + i * stride + def.offset, true) : 0;
+		},
+		getString: (i: number, col: string) => {
+			const def = columns[col];
+			if (!def) return null;
+			const strOffset = view.getUint32(propertiesOffset + i * stride + def.offset, true);
+			return readStringAt(strOffset);
 		}
 	};
 }

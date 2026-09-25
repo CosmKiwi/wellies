@@ -147,6 +147,7 @@
 			{showUnknown}
 			{showLeaks}
 			{colorMode}
+			{taxonomy}
 			{jobStatusData}
 		/>
 	</main>

@@ -8,11 +8,12 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { parseSbufTile } from '$lib/loaders/sbuf';
 	import { loadTileMetadata, type TileMetadataContext } from '$lib/loaders/tileMetadata';
+	import MapTooltip from '$lib/components/MapTooltip.svelte';
 	import { onMount } from 'svelte';
 
 	let {
 		selectedNetworks = new Set<number>(),
-		activeSystems = new Set([1, 2, 3]), // 1 = Potable, 2 = Stormwater, 3 = Wastewater
+		activeSystems = new Set([1, 2, 3]),
 		selectedHierarchies = new Set<number>(),
 		selectedMaterialCategories = new Set<number>(),
 		yearRange = [1870, 2026],
@@ -20,6 +21,7 @@
 		showLeaks = true,
 		colorMode = 'default',
 		isLoading = false,
+		taxonomy = null,
 		jobStatusData
 	}: {
 		selectedNetworks?: Set<number>;
@@ -31,6 +33,7 @@
 		showLeaks?: boolean;
 		colorMode?: string;
 		isLoading?: boolean;
+		taxonomy?: any;
 		jobStatusData?: any;
 	} = $props();
 
@@ -43,6 +46,13 @@
 	let tileMeta = $state<TileMetadataContext | null>(null);
 	let isLocating = $state(false);
 
+	let tooltip = $state<{
+		x: number;
+		y: number;
+		type: 'pipe' | 'leak';
+		data: any;
+	} | null>(null);
+
 	onMount(async () => {
 		try {
 			tileMeta = await loadTileMetadata('new_zealand_water_pipes');
@@ -51,31 +61,28 @@
 		}
 	});
 
-	// Restored System Colors
 	const SYSTEM_COLORS: Record<number, [number, number, number, number]> = {
-		1: [59, 130, 246, 220], // Potable: Blue
-		2: [34, 197, 94, 220], // Stormwater: Vivid Green
-		3: [249, 115, 22, 220] // Wastewater: Orange
+		1: [59, 130, 246, 220],
+		2: [34, 197, 94, 220],
+		3: [249, 115, 22, 220]
 	};
 
-	// Material Category Colors
 	const MATERIAL_COLORS: Record<number, [number, number, number, number]> = {
-		1: [249, 115, 22, 220], // Ceramic / Clay: Orange
-		2: [245, 158, 11, 220], // Concrete: Amber
-		3: [168, 85, 247, 220], // Metal: Purple
-		4: [148, 163, 184, 200], // Other: Slate
-		5: [59, 130, 246, 220], // Plastic: Blue
-		6: [113, 113, 122, 180] // Unknown: Zinc
+		1: [249, 115, 22, 220],
+		2: [245, 158, 11, 220],
+		3: [168, 85, 247, 220],
+		4: [148, 163, 184, 200],
+		5: [59, 130, 246, 220],
+		6: [113, 113, 122, 180]
 	};
 
-	// Multi-Stop Rainbow Asset Age Palette
 	function getAgeColor(yr: number): [number, number, number, number] {
-		if (yr === 0) return [100, 116, 139, 140]; // Slate for unknown
-		if (yr < 1920) return [220, 38, 38, 230]; // Deep Red (< 1920)
-		if (yr < 1950) return [234, 88, 12, 230]; // Vivid Orange (1920 - 1950)
-		if (yr < 1975) return [234, 179, 8, 230]; // Bright Yellow (1950 - 1975)
-		if (yr < 2000) return [34, 197, 94, 230]; // Bright Green (1975 - 2000)
-		return [6, 182, 212, 230]; // Cyan (2000+)
+		if (yr === 0) return [100, 116, 139, 140];
+		if (yr < 1920) return [220, 38, 38, 230];
+		if (yr < 1950) return [234, 88, 12, 230];
+		if (yr < 1975) return [234, 179, 8, 230];
+		if (yr < 2000) return [34, 197, 94, 230];
+		return [6, 182, 212, 230];
 	}
 
 	let initialViewState = {
@@ -113,7 +120,112 @@
 		);
 	}
 
-	// 1. Initialize MapLibre & Deck.gl once
+	function onPointerMove(e: MouseEvent) {
+		if (!deck || !canvas) return;
+
+		const rect = canvas.getBoundingClientRect();
+		const x = e.clientX - rect.left;
+		const y = e.clientY - rect.top;
+
+		const info = deck.pickObject({ x, y, radius: 4 });
+
+		if (!info || info.index < 0 || !info.layer) {
+			if (tooltip) tooltip = null;
+			return;
+		}
+
+		// 1. Leaks Layer
+		if (info.layer.id === 'job_status' && jobStatusData) {
+			const row = jobStatusData.table?.get(info.index);
+			if (row) {
+				tooltip = {
+					x,
+					y,
+					type: 'leak',
+					data: {
+						status: row.status || 'Unknown',
+						priority: row.priority || 'NORMAL',
+						watertype: row.watertype || 'N/A'
+					}
+				};
+				return;
+			}
+		}
+
+		// 2. Pipes Layer
+		const sbuf = (info as any).tile?.data || (info.layer.props as any)?._sbuf;
+		if (sbuf && typeof sbuf.getUint8 === 'function') {
+			const idx = info.index;
+			const sysId = sbuf.getUint8(idx, 'system_type');
+			const netId = sbuf.getUint8(idx, 'network_id');
+			const hierId = sbuf.getUint8(idx, 'network_hierarchy');
+
+			// Material Columns
+			const matCatId = sbuf.getUint8(idx, 'material_category');
+			const matTypeId = sbuf.getUint8(idx, 'material_type');
+			const matRaw =
+				typeof sbuf.getString === 'function' ? sbuf.getString(idx, 'material_raw') : null;
+
+			const assetId = typeof sbuf.getString === 'function' ? sbuf.getString(idx, 'asset_id') : null;
+
+			const yr = sbuf.getUint16(idx, 'install_year');
+			const diam = sbuf.getUint16(idx, 'diameter_mm');
+			const lengthM = sbuf.getUint32(idx, 'length_m');
+			const currentValue = sbuf.getUint32(idx, 'current_value');
+			const replacementCost = sbuf.getUint32(idx, 'replacement_cost');
+			const expectedLife = sbuf.getUint8(idx, 'expected_life');
+
+			let remainingLife: number | null = null;
+			if (yr > 0 && expectedLife > 0) {
+				remainingLife = yr + expectedLife - 2026;
+			}
+
+			const sysName =
+				taxonomy?.system_type?.[sysId]?.label ||
+				(sysId === 1
+					? 'Potable'
+					: sysId === 2
+						? 'Stormwater'
+						: sysId === 3
+							? 'Wastewater'
+							: 'Pipe');
+			const netName = taxonomy?.network_id?.[netId]?.label || 'Local Network';
+			const hierName = taxonomy?.network_hierarchy?.[hierId]?.label || 'General Network';
+			const matCatName = taxonomy?.material_category?.[matCatId]?.label || 'Unknown';
+			const matTypeName = taxonomy?.material_type?.[matTypeId]?.label || null;
+
+			tooltip = {
+				x,
+				y,
+				type: 'pipe',
+				data: {
+					sysId,
+					sysName,
+					netName,
+					hierName,
+					matCatName,
+					matTypeName,
+					matRaw,
+					yr,
+					diam,
+					lengthM,
+					currentValue,
+					replacementCost,
+					expectedLife,
+					remainingLife,
+					assetId
+				}
+			};
+			return;
+		}
+
+		tooltip = null;
+	}
+
+	function onPointerLeave() {
+		tooltip = null;
+	}
+
 	$effect(() => {
 		if (!canvas || !mapContainer || deck) return;
 
@@ -130,23 +242,8 @@
 			canvas,
 			initialViewState,
 			controller: true,
-			getTooltip: ({ index, layer }: any) => {
-				if (index < 0 || !layer) return null;
-				if (layer.id === 'job_status' && jobStatusData) {
-					const row = jobStatusData.table?.get(index);
-					return {
-						html: `<div class="p-2 font-mono text-xs"><b class="text-red-400">ACTIVE LEAK</b><hr class="my-1 opacity-20"/>${row?.status || ''} | Priority: ${row?.priority || 'N/A'}</div>`,
-						style: {
-							backgroundColor: 'rgba(15, 23, 42, 0.95)',
-							color: '#fff',
-							borderRadius: '8px',
-							border: '1px solid rgba(255,255,255,0.1)'
-						}
-					};
-				}
-				return null;
-			},
 			onViewStateChange: ({ viewState }) => {
+				tooltip = null;
 				map?.jumpTo({
 					center: [viewState.longitude, viewState.latitude],
 					zoom: viewState.zoom,
@@ -169,7 +266,6 @@
 		};
 	});
 
-	// 2. Reactively construct and update layers
 	$effect(() => {
 		if (!deck) return;
 
@@ -186,12 +282,13 @@
 					maxZoom: 16,
 					tileSize: 512,
 					refinementStrategy: 'best-available',
+					pickable: true,
+					autoHighlight: true,
 
-					// Lift extensions and filterRange to TileLayer for GPU uniform propagation
 					extensions: [new DataFilterExtension({ filterSize: 2 })],
 					filterRange: [
-						[0.5, 1.5], // Channel 0: Categorical pass flag
-						[yearRange[0], yearRange[1]] // Channel 1: Hardware GPU clipping
+						[0.5, 1.5],
+						[yearRange[0], yearRange[1]]
 					],
 
 					getTileData: async (tile) => {
@@ -208,8 +305,6 @@
 
 						const count = data.featureCount;
 
-						// Channel 0: GPU Boolean Pass Flag (Scope, Hierarchy, Material, Unknown check)
-						// Channel 1: Install Year (Filtered natively on the GPU via filterRange)
 						const filterValues = new Float32Array(count * 2);
 						const featureColors = new Uint8Array(count * 4);
 
@@ -232,10 +327,8 @@
 								passesNetwork && passesSystem && passesHierarchy && passesMaterial && passesUnknown;
 
 							filterValues[i * 2 + 0] = isVisible ? 1 : 0;
-							// If yr == 0, map to mid-range so Channel 1 doesn't reject it when showUnknown is active
 							filterValues[i * 2 + 1] = yr === 0 ? (yearRange[0] + yearRange[1]) / 2 : yr;
 
-							// Color selection
 							let rgba: [number, number, number, number];
 							if (colorMode === 'material') {
 								rgba = MATERIAL_COLORS[matCat] || [148, 163, 184, 210];
@@ -253,6 +346,7 @@
 
 						return new PathLayer(props, {
 							id: `${props.id}-path`,
+							_sbuf: data,
 							data: {
 								length: count,
 								startIndices: data.startIndices,
@@ -277,11 +371,12 @@
 							jointRounded: true,
 							pickable: true,
 							autoHighlight: true,
+							highlightColor: [255, 255, 255, 140],
 
 							extensions: [new DataFilterExtension({ filterSize: 2 })],
 							filterRange: [
-								[0.5, 1.5], // Channel 0: Must pass visibility check
-								[yearRange[0], yearRange[1]] // Channel 1: Hardware GPU clipping
+								[0.5, 1.5],
+								[yearRange[0], yearRange[1]]
 							],
 
 							updateTriggers: {
@@ -379,10 +474,19 @@
 	});
 </script>
 
-<div class="relative h-full w-full overflow-hidden bg-slate-900">
-	<div bind:this={mapContainer} class="absolute inset-0 h-full w-full"></div>
+<div class="relative h-full w-full overflow-hidden bg-slate-900 select-none">
+	<div bind:this={mapContainer} class="pointer-events-none absolute inset-0 h-full w-full"></div>
 
-	<canvas bind:this={canvas} class="absolute inset-0 h-full w-full focus:outline-none"></canvas>
+	<canvas
+		bind:this={canvas}
+		onmousemove={onPointerMove}
+		onmouseleave={onPointerLeave}
+		class="absolute inset-0 h-full w-full focus:outline-none"
+	></canvas>
+
+	{#if tooltip}
+		<MapTooltip x={tooltip.x} y={tooltip.y} type={tooltip.type} data={tooltip.data} />
+	{/if}
 
 	<div
 		class="absolute top-4 right-4 z-20 rounded-md border border-slate-800 bg-slate-950/80 px-3 py-1.5 text-[10px] font-bold tracking-widest text-slate-200 uppercase backdrop-blur-sm"
