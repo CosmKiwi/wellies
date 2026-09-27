@@ -14,6 +14,7 @@
 		colorMode = $bindable('default'),
 		stats = { assetCount: 0, totalLengthKm: 0, histogram: [], avgRemainingLife: null },
 		taxonomy = null,
+		tileMeta = null,
 		isLoading = false,
 		showDisclaimer = $bindable(false)
 	}: {
@@ -27,6 +28,7 @@
 		colorMode: string;
 		stats: any;
 		taxonomy: any;
+		tileMeta?: any;
 		isLoading: boolean;
 		showDisclaimer: boolean;
 	} = $props();
@@ -61,6 +63,30 @@
 				}))
 			: []
 	);
+
+	// Extract active system colors from schema/display metadata with fallbacks
+	const DEFAULT_SYSTEM_COLORS: Record<number, [number, number, number, number]> = {
+		1: [37, 99, 235, 240], // Potable: Cobalt Blue
+		2: [168, 85, 247, 240], // Stormwater: Amethyst
+		3: [249, 115, 22, 240] // Wastewater: Safety Orange
+	};
+
+	let systemColorMap = $derived.by(() => {
+		const map: Record<number, [number, number, number, number]> = { ...DEFAULT_SYSTEM_COLORS };
+		const displayConfig = tileMeta?.display;
+		if (displayConfig?.colors?.tiers) {
+			for (const tier of displayConfig.colors.tiers) {
+				map[tier.value] = tier.color;
+			}
+		}
+		return map;
+	});
+
+	const SYSTEM_DEFINITIONS = [
+		{ id: 1, label: 'Potable' },
+		{ id: 3, label: 'Waste' },
+		{ id: 2, label: 'Storm' }
+	];
 
 	// Mutate SvelteSet directly without re-assigning
 	function toggleSystem(id: number) {
@@ -272,7 +298,6 @@
 						>
 					{/if}
 				</button>
-				<!-- Keyed each block -->
 				{#each networks as net (net.id)}
 					{@const isSelected = selectedNetworks.has(net.id)}
 					<button
@@ -302,41 +327,24 @@
 			</div>
 		</div>
 
-		<!-- 3-Way System Type Toggles -->
+		<!-- 3-Way Dynamic System Type Toggles -->
 		<div class="mb-6 grid grid-cols-3 gap-1 rounded-xl border border-slate-800 bg-slate-900 p-1">
-			<button
-				type="button"
-				onclick={() => toggleSystem(1)}
-				class="rounded-lg py-1.5 text-center text-[10px] font-bold tracking-widest uppercase transition-all {activeSystems.has(
-					1
-				)
-					? 'bg-blue-600 text-white shadow-sm'
-					: 'text-slate-500 hover:text-slate-300'}"
-			>
-				Drinking
-			</button>
-			<button
-				type="button"
-				onclick={() => toggleSystem(3)}
-				class="rounded-lg py-1.5 text-center text-[10px] font-bold tracking-widest uppercase transition-all {activeSystems.has(
-					3
-				)
-					? 'bg-orange-600 text-white shadow-sm'
-					: 'text-slate-500 hover:text-slate-300'}"
-			>
-				Waste
-			</button>
-			<button
-				type="button"
-				onclick={() => toggleSystem(2)}
-				class="rounded-lg py-1.5 text-center text-[10px] font-bold tracking-widest uppercase transition-all {activeSystems.has(
-					2
-				)
-					? 'bg-emerald-600 text-white shadow-sm'
-					: 'text-slate-500 hover:text-slate-300'}"
-			>
-				Storm
-			</button>
+			{#each SYSTEM_DEFINITIONS as sys}
+				{@const isActive = activeSystems.has(sys.id)}
+				{@const [r, g, b, a] = systemColorMap[sys.id] || DEFAULT_SYSTEM_COLORS[sys.id]}
+				<button
+					type="button"
+					onclick={() => toggleSystem(sys.id)}
+					style={isActive
+						? `background-color: rgba(${r}, ${g}, ${b}, 0.85); box-shadow: 0 0 14px rgba(${r}, ${g}, ${b}, 0.35); border-color: rgba(${r}, ${g}, ${b}, 1);`
+						: ''}
+					class="rounded-lg border border-transparent py-1.5 text-center text-[10px] font-bold tracking-widest uppercase transition-all {isActive
+						? 'text-white'
+						: 'text-slate-500 hover:text-slate-300'}"
+				>
+					{sys.label}
+				</button>
+			{/each}
 		</div>
 
 		<!-- Metrics Card -->
@@ -459,7 +467,6 @@
 						>
 					{/if}
 				</button>
-				<!-- Keyed each block -->
 				{#each hierarchies as h (h.id)}
 					{@const isSelected = selectedHierarchies.has(h.id)}
 					<button
@@ -506,7 +513,6 @@
 				{/if}
 			</div>
 			<div class="flex flex-wrap gap-1.5">
-				<!-- Keyed each block -->
 				{#each materialCategories as mat (mat.id)}
 					{@const active = selectedMaterialCategories.has(mat.id)}
 					{@const style = MATERIAL_STYLES[mat.id] || MATERIAL_STYLES[4]}
@@ -535,9 +541,9 @@
 				bind:value={colorMode}
 				class="w-full cursor-pointer appearance-none rounded-xl border border-slate-700 bg-slate-800 p-2.5 text-xs text-slate-200 outline-none focus:border-blue-500"
 			>
-				<option value="default">System</option>
+				<option value="default">System Type</option>
+				<option value="material">Material Category</option>
 				<option value="age">Asset Age</option>
-				<option value="material">Material Class</option>
 			</select>
 		</div>
 

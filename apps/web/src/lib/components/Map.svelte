@@ -3,11 +3,12 @@
 	import { Deck, FlyToInterpolator } from '@deck.gl/core';
 	import { PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 	import { TileLayer } from '@deck.gl/geo-layers';
-	import { DataFilterExtension } from '@deck.gl/extensions';
+	import { DataFilterExtension, PathStyleExtension } from '@deck.gl/extensions';
 	import maplibregl from 'maplibre-gl';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { parseSbufTile } from '$lib/loaders/sbuf';
 	import { loadTileMetadata, type TileMetadataContext } from '$lib/loaders/tileMetadata';
+	import { loadSpatialGridIndex, type SpatialGridIndex } from '$lib/loaders/spatialGrid';
 	import MapTooltip from '$lib/components/MapTooltip.svelte';
 	import { onMount } from 'svelte';
 
@@ -44,7 +45,18 @@
 	let map: maplibregl.Map | null = null;
 
 	let tileMeta = $state<TileMetadataContext | null>(null);
+	let gridIndex = $state<SpatialGridIndex | null>(null);
 	let isLocating = $state(false);
+
+	let initialViewState = {
+		longitude: 174.7762,
+		latitude: -41.2865,
+		zoom: 12,
+		pitch: 0,
+		bearing: 0
+	};
+
+	let currentZoom = $state(initialViewState.zoom);
 
 	let tooltip = $state<{
 		x: number;
@@ -55,16 +67,22 @@
 
 	onMount(async () => {
 		try {
-			tileMeta = await loadTileMetadata('new_zealand_water_pipes');
+			const [meta, index] = await Promise.all([
+				loadTileMetadata('new_zealand_water_pipes'),
+				loadSpatialGridIndex('new_zealand_water_pipes')
+			]);
+			tileMeta = meta;
+			gridIndex = index;
 		} catch (err) {
-			console.error('Failed to load tile metadata:', err);
+			console.error('Failed to load tile metadata or spatial grid index:', err);
 		}
 	});
 
-	const SYSTEM_COLORS: Record<number, [number, number, number, number]> = {
-		1: [59, 130, 246, 220],
-		2: [34, 197, 94, 220],
-		3: [249, 115, 22, 220]
+	// Default Fallback Color Theme: Infra Dark
+	const DEFAULT_SYSTEM_COLORS: Record<number, [number, number, number, number]> = {
+		1: [37, 99, 235, 240], // Potable: Cobalt Blue
+		2: [168, 85, 247, 240], // Stormwater: Amethyst
+		3: [249, 115, 22, 240] // Wastewater: Safety Orange
 	};
 
 	const MATERIAL_COLORS: Record<number, [number, number, number, number]> = {
@@ -85,13 +103,50 @@
 		return [6, 182, 212, 230];
 	}
 
-	let initialViewState = {
-		longitude: 174.7762,
-		latitude: -41.2865,
-		zoom: 12,
-		pitch: 0,
-		bearing: 0
-	};
+	// Dynamic Display Config Lookups from Compiled Union Metadata
+	let displayConfig = $derived((tileMeta as any)?.display || null);
+
+	let systemColorMap = $derived.by(() => {
+		const map: Record<number, [number, number, number, number]> = { ...DEFAULT_SYSTEM_COLORS };
+		if (displayConfig?.colors?.tiers) {
+			for (const tier of displayConfig.colors.tiers) {
+				map[tier.value] = tier.color;
+			}
+		}
+		return map;
+	});
+
+	let hierarchyLodMap = $derived.by(() => {
+		const map: Record<number, { minZoom: number; width: number; dashed: boolean }> = {
+			1: { minZoom: 6, width: 3.5, dashed: false },
+			2: { minZoom: 8, width: 2.2, dashed: false },
+			3: { minZoom: 14, width: 1.4, dashed: true },
+			4: { minZoom: 12, width: 2.0, dashed: false },
+			5: { minZoom: 12, width: 2.8, dashed: false },
+			6: { minZoom: 14, width: 1.2, dashed: false }
+		};
+
+		if (displayConfig?.lod_tiers) {
+			for (const tier of displayConfig.lod_tiers) {
+				map[tier.value] = {
+					minZoom: tier.min_zoom ?? 13,
+					width: tier.width ?? 2.0,
+					dashed: tier.style === 'dashed'
+				};
+			}
+		}
+		return map;
+	});
+
+	let deckPropsConfig = $derived.by(() => {
+		return {
+			widthUnits: displayConfig?.deck_props?.widthUnits || 'pixels',
+			widthMinPixels: displayConfig?.deck_props?.widthMinPixels ?? 1.2,
+			capRounded: displayConfig?.deck_props?.capRounded ?? true,
+			jointRounded: displayConfig?.deck_props?.jointRounded ?? true,
+			highlightColor: displayConfig?.deck_props?.highlightColor || [255, 255, 255, 180]
+		};
+	});
 
 	function zoomToLocation() {
 		if (!navigator.geolocation) return alert('Geolocation not supported');
@@ -134,7 +189,6 @@
 			return;
 		}
 
-		// 1. Leaks Layer
 		if (info.layer.id === 'job_status' && jobStatusData) {
 			const row = jobStatusData.table?.get(info.index);
 			if (row) {
@@ -152,25 +206,21 @@
 			}
 		}
 
-		// 2. Pipes Layer
 		const sbuf = (info as any).tile?.data || (info.layer.props as any)?._sbuf;
 		if (sbuf && typeof sbuf.getUint8 === 'function') {
 			const idx = info.index;
 			const sysId = sbuf.getUint8(idx, 'system_type');
 			const netId = sbuf.getUint8(idx, 'network_id');
 			const hierId = sbuf.getUint8(idx, 'network_hierarchy');
-
-			// Material Columns
 			const matCatId = sbuf.getUint8(idx, 'material_category');
 			const matTypeId = sbuf.getUint8(idx, 'material_type');
 			const matRaw =
 				typeof sbuf.getString === 'function' ? sbuf.getString(idx, 'material_raw') : null;
-
 			const assetId = typeof sbuf.getString === 'function' ? sbuf.getString(idx, 'asset_id') : null;
 
 			const yr = sbuf.getUint16(idx, 'install_year');
 			const diam = sbuf.getUint16(idx, 'diameter_mm');
-			const lengthM = sbuf.getUint32(idx, 'length_m');
+			const lengthM = sbuf.getUint16(idx, 'length_m');
 			const currentValue = sbuf.getUint32(idx, 'current_value');
 			const replacementCost = sbuf.getUint32(idx, 'replacement_cost');
 			const expectedLife = sbuf.getUint8(idx, 'expected_life');
@@ -243,6 +293,7 @@
 			initialViewState,
 			controller: true,
 			onViewStateChange: ({ viewState }) => {
+				currentZoom = viewState.zoom;
 				tooltip = null;
 				map?.jumpTo({
 					center: [viewState.longitude, viewState.latitude],
@@ -270,16 +321,21 @@
 		if (!deck) return;
 
 		const activeLayers = [];
+		const activeZoom = Math.floor(currentZoom);
 
-		if (tileMeta) {
+		if (tileMeta && gridIndex) {
 			const meta = tileMeta;
+			const idx = gridIndex;
+			const sysColors = systemColorMap;
+			const hierMap = hierarchyLodMap;
+			const dp = deckPropsConfig;
 
 			activeLayers.push(
 				new TileLayer({
 					id: 'tiles-nz-water-pipes',
 					data: '/tiles/new_zealand_water_pipes/{z}/{x}/{y}.sbuf',
-					minZoom: 11,
-					maxZoom: 16,
+					minZoom: Math.min(6, idx.minZoom),
+					maxZoom: idx.maxZoom,
 					tileSize: 512,
 					refinementStrategy: 'best-available',
 					pickable: true,
@@ -292,11 +348,14 @@
 					],
 
 					getTileData: async (tile) => {
+						const { x, y, z } = tile.index;
+						if (idx.hasTile && !idx.hasTile(z, x, y)) return null;
+
 						if (!tile.url) return null;
 						const res = await fetch(tile.url, { signal: tile.signal });
-						if (!res.ok) return null;
+						if (!res.ok || res.status === 204) return null;
 						const buf = await res.arrayBuffer();
-						return parseSbufTile(buf, tile.index.x, tile.index.y, tile.index.z, meta.schema, 4096);
+						return parseSbufTile(buf, x, y, z, meta.schema, 4096);
 					},
 
 					renderSubLayers: (props: any) => {
@@ -307,6 +366,8 @@
 
 						const filterValues = new Float32Array(count * 2);
 						const featureColors = new Uint8Array(count * 4);
+						const featureWidths = new Float32Array(count);
+						const featureDashPatterns = new Uint8Array(count * 2);
 
 						for (let i = 0; i < count; i++) {
 							const netId = data.getUint8(i, 'network_id');
@@ -315,33 +376,53 @@
 							const matCat = data.getUint8(i, 'material_category');
 							const hier = data.getUint8(i, 'network_hierarchy');
 
+							// Hierarchy LOD lookup based on live viewport zoom
+							const hierTier = hierMap[hier] ?? { minZoom: 13, width: 2.0, dashed: false };
+							const passesZoomHierarchy = activeZoom >= hierTier.minZoom;
+
 							const passesNetwork = selectedNetworks.size === 0 || selectedNetworks.has(netId);
 							const passesSystem = activeSystems.has(sys);
 							const passesHierarchy =
 								selectedHierarchies.size === 0 || selectedHierarchies.has(hier);
 							const passesMaterial =
 								selectedMaterialCategories.size === 0 || selectedMaterialCategories.has(matCat);
-
 							const passesUnknown = yr !== 0 || showUnknown;
+
 							const isVisible =
-								passesNetwork && passesSystem && passesHierarchy && passesMaterial && passesUnknown;
+								passesZoomHierarchy &&
+								passesNetwork &&
+								passesSystem &&
+								passesHierarchy &&
+								passesMaterial &&
+								passesUnknown;
 
 							filterValues[i * 2 + 0] = isVisible ? 1 : 0;
 							filterValues[i * 2 + 1] = yr === 0 ? (yearRange[0] + yearRange[1]) / 2 : yr;
 
+							// Color resolution: Material/Age override System colors
 							let rgba: [number, number, number, number];
 							if (colorMode === 'material') {
 								rgba = MATERIAL_COLORS[matCat] || [148, 163, 184, 210];
 							} else if (colorMode === 'age') {
 								rgba = getAgeColor(yr);
 							} else {
-								rgba = SYSTEM_COLORS[sys] || [59, 130, 246, 220];
+								rgba = sysColors[sys] || [59, 130, 246, 220];
 							}
 
 							featureColors[i * 4 + 0] = rgba[0];
 							featureColors[i * 4 + 1] = rgba[1];
 							featureColors[i * 4 + 2] = rgba[2];
 							featureColors[i * 4 + 3] = rgba[3];
+
+							// Stroke width & dash style
+							featureWidths[i] = hierTier.width;
+							if (hierTier.dashed) {
+								featureDashPatterns[i * 2 + 0] = 3;
+								featureDashPatterns[i * 2 + 1] = 3;
+							} else {
+								featureDashPatterns[i * 2 + 0] = 0;
+								featureDashPatterns[i * 2 + 1] = 0;
+							}
 						}
 
 						return new PathLayer(props, {
@@ -360,33 +441,46 @@
 								featureColors[index * 4 + 2],
 								featureColors[index * 4 + 3]
 							],
+							getWidth: (_: any, { index }: { index: number }) => featureWidths[index],
+							getDashArray: (_: any, { index }: { index: number }) => [
+								featureDashPatterns[index * 2 + 0],
+								featureDashPatterns[index * 2 + 1]
+							],
 							getFilterValue: (_: any, { index }: { index: number }) => [
 								filterValues[index * 2 + 0],
 								filterValues[index * 2 + 1]
 							],
-							getWidth: 2.2,
-							widthUnits: 'pixels',
-							widthMinPixels: 1.2,
-							capRounded: true,
-							jointRounded: true,
+
+							widthUnits: dp.widthUnits,
+							widthMinPixels: dp.widthMinPixels,
+							capRounded: dp.capRounded,
+							jointRounded: dp.jointRounded,
 							pickable: true,
 							autoHighlight: true,
-							highlightColor: [255, 255, 255, 140],
+							highlightColor: dp.highlightColor,
 
-							extensions: [new DataFilterExtension({ filterSize: 2 })],
+							dashJustified: true,
+							extensions: [
+								new DataFilterExtension({ filterSize: 2 }),
+								new PathStyleExtension({ dash: true })
+							],
 							filterRange: [
 								[0.5, 1.5],
 								[yearRange[0], yearRange[1]]
 							],
 
 							updateTriggers: {
-								getColor: [colorMode, Array.from(activeSystems).sort().join(',')],
+								getColor: [colorMode, Array.from(activeSystems).sort().join(','), sysColors],
+								getWidth: [hierMap],
+								getDashArray: [hierMap],
 								getFilterValue: [
+									activeZoom,
 									Array.from(selectedNetworks).sort().join(','),
 									Array.from(activeSystems).sort().join(','),
 									Array.from(selectedHierarchies).sort().join(','),
 									Array.from(selectedMaterialCategories).sort().join(','),
-									showUnknown
+									showUnknown,
+									hierMap
 								]
 							}
 						} as any);
@@ -394,6 +488,7 @@
 
 					updateTriggers: {
 						renderSubLayers: [
+							activeZoom,
 							Array.from(selectedNetworks).sort().join(','),
 							Array.from(activeSystems).sort().join(','),
 							Array.from(selectedHierarchies).sort().join(','),
@@ -401,14 +496,16 @@
 							showUnknown,
 							colorMode,
 							yearRange[0],
-							yearRange[1]
+							yearRange[1],
+							sysColors,
+							hierMap,
+							dp
 						]
 					}
 				})
 			);
 		}
 
-		// Layer 2: Job Status (Active Leaks)
 		if (jobStatusData && showLeaks) {
 			const activeSystemNames = new Set<string>();
 			if (activeSystems.has(1)) activeSystemNames.add('Potable Water');
@@ -491,8 +588,8 @@
 	<div
 		class="absolute top-4 right-4 z-20 rounded-md border border-slate-800 bg-slate-950/80 px-3 py-1.5 text-[10px] font-bold tracking-widest text-slate-200 uppercase backdrop-blur-sm"
 	>
-		{#if !tileMeta}
-			<span class="animate-pulse text-orange-400">Loading Metadata...</span>
+		{#if !tileMeta || !gridIndex}
+			<span class="animate-pulse text-orange-400">Loading Grid & Metadata...</span>
 		{:else if isLoading}
 			<span class="animate-pulse text-blue-400">Loading Pipes...</span>
 		{:else}

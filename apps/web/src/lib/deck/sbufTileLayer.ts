@@ -19,7 +19,7 @@ export function createNewZealandWaterPipeLayer(
 	return new TileLayer({
 		id: 'nz-water-pipes-sbuf',
 		data: '/tiles/new_zealand_water_pipes/{z}/{x}/{y}.sbuf',
-		minZoom: 11,
+		minZoom: 6,
 		maxZoom: 16,
 		tileSize: 512,
 

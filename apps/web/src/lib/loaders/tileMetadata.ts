@@ -29,7 +29,7 @@ export interface TileMetadataContext {
 		diameterMm: number;
 	};
 	// Helpers to look up taxonomy IDs by string label and vice versa
-	systemMap: Record<string, number>; // e.g. { drinking: 1, potable: 1, storm: 2, stormwater: 2, waste: 3, wastewater: 3 }
+	systemMap: Record<string, number>; // e.g. { potable: 1, storm: 2, stormwater: 2, waste: 3, wastewater: 3 }
 	systemLabels: Record<number, string>; // e.g. { 1: "Potable", 2: "Stormwater", 3: "Wastewater" }
 	materialCategories: { id: number; label: string }[];
 }
@@ -78,7 +78,7 @@ export async function loadTileMetadata(
 			systemMap[normalized] = id;
 
 			// Add common aliases
-			if (normalized === 'potable') systemMap['drinking'] = id;
+			if (normalized === 'potable') systemMap['potable'] = id;
 			if (normalized === 'stormwater') systemMap['storm'] = id;
 			if (normalized === 'wastewater') systemMap['waste'] = id;
 		}

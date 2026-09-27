@@ -66,7 +66,7 @@ export function parseSbufTile(
 
 	const featureCount = view.getUint32(6, true);
 	const vertexCount = view.getUint32(10, true);
-	const stride = view.getUint16(14, true) || schema?.stride || 31;
+	const stride = view.getUint16(14, true) || schema?.stride || 36;
 
 	let offset = 16;
 

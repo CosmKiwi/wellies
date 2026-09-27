@@ -9,7 +9,7 @@ export interface SaggMeta {
 
 export interface SaggFilterQuery {
 	networkId?: number | null; // null or undefined means "All"
-	systemType?: number | null; // 1: drinking, 2: waste, 3: storm, etc.
+	systemType?: number | null; // 1: potable, 2: waste, 3: storm, etc.
 	networkHierarchy?: number | null;
 	materialCategories?: Set<number> | null;
 	yearRange?: [number, number];
