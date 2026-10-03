@@ -585,18 +585,6 @@
 		<MapTooltip x={tooltip.x} y={tooltip.y} type={tooltip.type} data={tooltip.data} />
 	{/if}
 
-	<div
-		class="absolute top-4 right-4 z-20 rounded-md border border-slate-800 bg-slate-950/80 px-3 py-1.5 text-[10px] font-bold tracking-widest text-slate-200 uppercase backdrop-blur-sm"
-	>
-		{#if !tileMeta || !gridIndex}
-			<span class="animate-pulse text-orange-400">Loading Grid & Metadata...</span>
-		{:else if isLoading}
-			<span class="animate-pulse text-blue-400">Loading Pipes...</span>
-		{:else}
-			<span class="text-emerald-400">Tiles Active</span>
-		{/if}
-	</div>
-
 	<button
 		onclick={zoomToLocation}
 		class="absolute right-6 bottom-12 z-20 cursor-pointer rounded-full border border-slate-800 bg-slate-900/80 p-4 text-blue-400 shadow-2xl backdrop-blur-xl transition-all hover:text-white active:scale-95 sm:bottom-12 {isLocating

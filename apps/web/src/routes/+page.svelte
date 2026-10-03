@@ -4,14 +4,19 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import Map from '$lib/components/Map.svelte';
 	import ControlPanel from '$lib/components/ControlPanel.svelte';
+	import AnalyticsView from '$lib/components/analytics/AnalyticsView.svelte';
+	import DisclaimerModal from '$lib/components/DisclaimerModal.svelte';
+	import { Map as MapIcon, BarChart3, Info } from '@lucide/svelte';
 	import { fetchUtilityData, getManifest } from '$lib/data-pipeline';
 	import { fetchAggregateCube, type SpatialAggregateCube } from '$lib/loaders/sagg';
+
+	let currentView = $state<'map' | 'analytics'>('map');
 
 	// Filters & Selections with SvelteSet
 	let selectedNetworks = $state(new SvelteSet<number>()); // empty = All NZ
 	let activeSystems = $state(new SvelteSet<number>([1, 2, 3])); // 1 = Potable, 2 = Storm, 3 = Waste
-	let selectedHierarchies = $state(new SvelteSet<number>()); // empty = All Hierarchies
-	let selectedMaterialCategories = $state(new SvelteSet<number>()); // empty = All Categories
+	let selectedHierarchies = $state(new SvelteSet<number>());
+	let selectedMaterialCategories = $state(new SvelteSet<number>());
 
 	let yearRange = $state<[number, number]>([1870, 2026]);
 	let showUnknown = $state(true);
@@ -19,19 +24,17 @@
 	let colorMode = $state('default');
 	let showDisclaimer = $state(false);
 
-	// Throttled install range dedicated to <Map> to prevent WebGL uniform flooding
+	// Throttled install range dedicated to <Map>
 	let mapYearRange = $state<[number, number]>([1870, 2026]);
 	let rafId: number | null = null;
 
 	$effect(() => {
 		const current = yearRange;
 		if (rafId !== null) cancelAnimationFrame(rafId);
-
 		rafId = requestAnimationFrame(() => {
 			mapYearRange = current;
 			rafId = null;
 		});
-
 		return () => {
 			if (rafId !== null) cancelAnimationFrame(rafId);
 		};
@@ -40,11 +43,10 @@
 	let jobStatusData = $state<any>(null);
 	let manifestData = $state<any>(null);
 	let taxonomy = $state<any>(null);
-
 	let cube = $state<SpatialAggregateCube | null>(null);
 	let isCubeLoading = $state(true);
 
-	// Reactive aggregate query
+	// Reactive aggregate query for the map panel
 	let stats = $derived.by(() => {
 		const numBins = 2026 - 1870 + 1;
 		if (!cube || activeSystems.size === 0) {
@@ -59,14 +61,12 @@
 		let totalAssets = 0;
 		let totalKm = 0;
 		const combinedHistogram = new Array(numBins).fill(0);
-
 		const netQueries: (number | null)[] =
 			selectedNetworks.size > 0 ? Array.from(selectedNetworks) : [null];
 
 		for (const sysId of activeSystems) {
 			for (const netId of netQueries) {
 				const hierId = selectedHierarchies.size === 1 ? Array.from(selectedHierarchies)[0] : null;
-
 				const res = cube.query({
 					networkId: netId,
 					systemType: sysId,
@@ -79,7 +79,6 @@
 
 				totalAssets += res.assetCount;
 				totalKm += res.totalLengthKm;
-
 				for (let i = 0; i < numBins; i++) {
 					combinedHistogram[i] += res.histogram[i] || 0;
 				}
@@ -106,7 +105,6 @@
 				fetchAggregateCube('new_zealand_water_pipes'),
 				fetch('/tiles/new_zealand_water_pipes/taxonomy.json').catch(() => null)
 			]);
-
 			cube = cubeInstance;
 			if (taxRes && taxRes.ok) {
 				taxonomy = await taxRes.json();
@@ -121,23 +119,73 @@
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && (showDisclaimer = false)} />
 
-<div class="relative h-[100dvh] w-full overflow-hidden bg-slate-950">
-	<ControlPanel
-		bind:selectedNetworks
-		bind:activeSystems
-		bind:selectedHierarchies
-		bind:selectedMaterialCategories
-		bind:yearRange
-		bind:showUnknown
-		bind:showLeaks
-		bind:colorMode
-		{stats}
-		{taxonomy}
-		isLoading={isCubeLoading}
-		bind:showDisclaimer
-	/>
+<div class="relative h-[100dvh] w-full overflow-hidden bg-slate-950 font-sans">
+	<!-- FLOATING VIEW SWITCHER & MODAL HUD -->
+	<div class="absolute top-4 right-4 z-40 flex items-center select-none">
+		<div
+			class="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-950/80 p-1 shadow-2xl backdrop-blur-xl"
+		>
+			<button
+				type="button"
+				class="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all duration-150 sm:px-3 {currentView ===
+				'map'
+					? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
+					: 'text-slate-400 hover:text-slate-200'}"
+				onclick={() => (currentView = 'map')}
+				title="Maps"
+			>
+				<MapIcon class="h-4 w-4 shrink-0" />
+				<span class="hidden sm:inline">Maps</span>
+			</button>
 
-	<main class="absolute inset-0 z-0">
+			<button
+				type="button"
+				class="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all duration-150 sm:px-3 {currentView ===
+				'analytics'
+					? 'bg-purple-600 text-white shadow-md shadow-purple-500/30'
+					: 'text-slate-400 hover:text-slate-200'}"
+				onclick={() => (currentView = 'analytics')}
+				title="Analytics"
+			>
+				<BarChart3 class="h-4 w-4 shrink-0" />
+				<span class="hidden sm:inline">Analytics</span>
+			</button>
+
+			<div class="mx-0.5 h-4 w-px bg-slate-800"></div>
+
+			<button
+				type="button"
+				onclick={() => (showDisclaimer = true)}
+				class="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-400 transition-all duration-150 hover:bg-slate-800 hover:text-slate-200 sm:px-3"
+				aria-label="Info & Disclaimer"
+				title="Info"
+			>
+				<Info class="h-4 w-4 shrink-0" />
+				<span class="hidden sm:inline">Info</span>
+			</button>
+		</div>
+	</div>
+
+	<!-- CONTROL PANEL (Map mode only) -->
+	{#if currentView === 'map'}
+		<ControlPanel
+			bind:selectedNetworks
+			bind:activeSystems
+			bind:selectedHierarchies
+			bind:selectedMaterialCategories
+			bind:yearRange
+			bind:showUnknown
+			bind:showLeaks
+			bind:colorMode
+			{stats}
+			{taxonomy}
+			isLoading={isCubeLoading}
+			bind:showDisclaimer
+		/>
+	{/if}
+
+	<!-- MAP VIEWPORT: stays mounted for WebGL -->
+	<div class="absolute inset-0 z-0 {currentView === 'map' ? 'block' : 'hidden'}">
 		<Map
 			{selectedNetworks}
 			{activeSystems}
@@ -150,5 +198,15 @@
 			{taxonomy}
 			{jobStatusData}
 		/>
-	</main>
+	</div>
+
+	<!-- ANALYTICS CANVAS: full-width responsive dashboard -->
+	{#if currentView === 'analytics'}
+		<div class="relative z-10 h-full w-full overflow-y-auto bg-slate-950/95 p-6 pt-20">
+			<AnalyticsView {cube} {taxonomy} bind:activeSystems />
+		</div>
+	{/if}
+
+	<!-- MODAL COMPONENT -->
+	<DisclaimerModal bind:open={showDisclaimer} {manifestData} />
 </div>
