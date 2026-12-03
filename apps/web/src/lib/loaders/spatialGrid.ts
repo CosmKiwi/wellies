@@ -69,7 +69,7 @@ export async function loadSpatialGridIndex(assetName: string): Promise<SpatialGr
 		dirOffset += 16;
 	}
 
-	const runsArray = new Uint32Array(buf);
+	const runsArray = new Uint32Array(buf, 0, Math.floor(buf.byteLength / 4));
 
 	function hasTile(z: number, x: number, y: number): boolean {
 		if (z < minZoom || z > maxZoom) return false;

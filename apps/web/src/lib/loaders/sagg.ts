@@ -11,8 +11,11 @@ export interface SaggMeta {
 
 export interface SaggFilterQuery {
 	networkId?: number | null; // null or undefined means "All"
-	systemType?: number | null; // 1: potable, 2: waste, 3: storm, etc.
+	networkIds?: Set<number> | null;
+	systemType?: number | null; // 1: potable, 2: stormwater, 3: wastewater
+	systemTypes?: Set<number> | null;
 	networkHierarchy?: number | null;
+	networkHierarchies?: Set<number> | null;
 	materialCategories?: Set<number> | null;
 	yearRange?: [number, number];
 	includeUnknown?: boolean;
@@ -86,12 +89,21 @@ export class SpatialAggregateCube {
 			// 1. Dimensional Filters
 			const net = view.getUint8(base + this.offsets.network_id);
 			if (query.networkId != null && net !== query.networkId) continue;
+			if (query.networkIds && query.networkIds.size > 0 && !query.networkIds.has(net)) continue;
 
 			const sys = view.getUint8(base + this.offsets.system_type);
 			if (query.systemType != null && sys !== query.systemType) continue;
+			if (query.systemTypes && !query.systemTypes.has(sys)) continue;
 
 			const hier = view.getUint8(base + this.offsets.network_hierarchy);
 			if (query.networkHierarchy != null && hier !== query.networkHierarchy) continue;
+			if (
+				query.networkHierarchies &&
+				query.networkHierarchies.size > 0 &&
+				!query.networkHierarchies.has(hier)
+			) {
+				continue;
+			}
 
 			const mat = view.getUint8(base + this.offsets.material_category);
 			if (
@@ -103,8 +115,14 @@ export class SpatialAggregateCube {
 			}
 
 			const yr = view.getUint16(base + this.offsets.install_year, true);
+			const count = view.getUint32(base + this.offsets.asset_count, true);
 
-			// Year filter check
+			// Populate full dimensional histogram (independent of yearRange so slider background stays intact)
+			if (yr >= minYear && yr <= maxYear) {
+				histogram[yr - minYear] += count;
+			}
+
+			// Year filter check for KPI metrics
 			if (yr === 0) {
 				if (!includeUnknown) continue;
 			} else if (yr < yrMin || yr > yrMax) {
@@ -112,17 +130,11 @@ export class SpatialAggregateCube {
 			}
 
 			// 2. Metrics Accumulation
-			const count = view.getUint32(base + this.offsets.asset_count, true);
 			const lenM = view.getUint32(base + this.offsets.asset_length_m, true);
 			const sumExpLife = view.getUint32(base + this.offsets.expected_life, true);
 
 			assetCount += count;
 			totalLengthM += lenM;
-
-			// Populate histogram (ignore unknown yr = 0 for the timeline chart)
-			if (yr >= minYear && yr <= maxYear) {
-				histogram[yr - minYear] += count;
-			}
 
 			// Compute remaining life if install year is known
 			if (yr > 0 && sumExpLife > 0) {

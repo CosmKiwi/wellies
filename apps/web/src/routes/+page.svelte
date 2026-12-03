@@ -48,7 +48,7 @@
 	let cube = $state<SpatialAggregateCube | null>(null);
 	let isCubeLoading = $state(true);
 
-	// Reactive aggregate query for the map panel
+	// Reactive aggregate query for the map panel (single pass over SAGG cube)
 	let stats = $derived.by(() => {
 		const numBins = 2026 - 1870 + 1;
 		if (!cube || activeSystems.size === 0) {
@@ -60,39 +60,15 @@
 			};
 		}
 
-		let totalAssets = 0;
-		let totalKm = 0;
-		const combinedHistogram = new Array(numBins).fill(0);
-		const netQueries: (number | null)[] =
-			selectedNetworks.size > 0 ? Array.from(selectedNetworks) : [null];
-
-		for (const sysId of activeSystems) {
-			for (const netId of netQueries) {
-				const hierId = selectedHierarchies.size === 1 ? Array.from(selectedHierarchies)[0] : null;
-				const res = cube.query({
-					networkId: netId,
-					systemType: sysId,
-					networkHierarchy: hierId,
-					materialCategories:
-						selectedMaterialCategories.size > 0 ? selectedMaterialCategories : null,
-					yearRange,
-					includeUnknown: showUnknown
-				});
-
-				totalAssets += res.assetCount;
-				totalKm += res.totalLengthKm;
-				for (let i = 0; i < numBins; i++) {
-					combinedHistogram[i] += res.histogram[i] || 0;
-				}
-			}
-		}
-
-		return {
-			assetCount: totalAssets,
-			totalLengthKm: Number(totalKm.toFixed(1)),
-			avgRemainingLife: null,
-			histogram: combinedHistogram
-		};
+		return cube.query({
+			networkIds: selectedNetworks.size > 0 ? selectedNetworks : null,
+			systemTypes: activeSystems,
+			networkHierarchies: selectedHierarchies.size > 0 ? selectedHierarchies : null,
+			materialCategories:
+				selectedMaterialCategories.size > 0 ? selectedMaterialCategories : null,
+			yearRange,
+			includeUnknown: showUnknown
+		});
 	});
 
 	$effect(() => {
