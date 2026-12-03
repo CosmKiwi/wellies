@@ -1,7 +1,9 @@
 // apps/web/src/lib/loaders/sagg.ts
+import { getAssetManifestEntry, resolveArtifactUrl } from './manifest';
 
 export interface SaggMeta {
 	version: number;
+	hash?: string;
 	rowCount: number;
 	stride: number;
 	layout: Record<string, { offset: number; size: number; type: string }>;
@@ -144,13 +146,17 @@ export class SpatialAggregateCube {
 }
 
 export async function fetchAggregateCube(assetName: string): Promise<SpatialAggregateCube> {
+	const entry = await getAssetManifestEntry(assetName);
+	const saggUrl = resolveArtifactUrl(entry.artifacts.aggregates);
+	const metaUrl = resolveArtifactUrl(entry.artifacts.aggregates_meta);
+
 	const [saggRes, metaRes] = await Promise.all([
-		fetch(`/tiles/${assetName}/aggregates.sagg`),
-		fetch(`/tiles/${assetName}/aggregates.json`).catch(() => null)
+		fetch(saggUrl),
+		fetch(metaUrl).catch(() => null)
 	]);
 
 	if (!saggRes.ok) {
-		throw new Error(`Failed to load aggregate cube for ${assetName}`);
+		throw new Error(`Failed to load aggregate cube for ${assetName} (HTTP ${saggRes.status})`);
 	}
 
 	const buf = await saggRes.arrayBuffer();

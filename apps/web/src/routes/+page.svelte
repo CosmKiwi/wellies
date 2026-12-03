@@ -9,6 +9,7 @@
 	import { Map as MapIcon, BarChart3, Info } from '@lucide/svelte';
 	import { fetchUtilityData, getManifest } from '$lib/data-pipeline';
 	import { fetchAggregateCube, type SpatialAggregateCube } from '$lib/loaders/sagg';
+	import { loadTileMetadata, type TileMetadataContext } from '$lib/loaders/tileMetadata';
 
 	let currentView = $state<'map' | 'analytics'>('map');
 
@@ -42,6 +43,7 @@
 
 	let jobStatusData = $state<any>(null);
 	let manifestData = $state<any>(null);
+	let tileMeta = $state<TileMetadataContext | null>(null);
 	let taxonomy = $state<any>(null);
 	let cube = $state<SpatialAggregateCube | null>(null);
 	let isCubeLoading = $state(true);
@@ -101,14 +103,13 @@
 	onMount(async () => {
 		isCubeLoading = true;
 		try {
-			const [cubeInstance, taxRes] = await Promise.all([
+			const [cubeInstance, meta] = await Promise.all([
 				fetchAggregateCube('new_zealand_water_pipes'),
-				fetch('/tiles/new_zealand_water_pipes/taxonomy.json').catch(() => null)
+				loadTileMetadata('new_zealand_water_pipes')
 			]);
 			cube = cubeInstance;
-			if (taxRes && taxRes.ok) {
-				taxonomy = await taxRes.json();
-			}
+			tileMeta = meta;
+			taxonomy = meta.taxonomy;
 		} catch (err) {
 			console.error('Failed to initialize engine artifacts:', err);
 		} finally {
@@ -179,6 +180,7 @@
 			bind:colorMode
 			{stats}
 			{taxonomy}
+			{tileMeta}
 			isLoading={isCubeLoading}
 			bind:showDisclaimer
 		/>

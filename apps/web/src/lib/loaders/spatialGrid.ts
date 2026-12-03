@@ -1,4 +1,5 @@
 // apps/web/src/lib/loaders/spatialGrid.ts
+import { getAssetManifestEntry, resolveArtifactUrl } from './manifest';
 
 export interface SpatialGridIndex {
 	macroZoom: number;
@@ -26,8 +27,10 @@ function morton2D(x: number, y: number): number {
 }
 
 export async function loadSpatialGridIndex(assetName: string): Promise<SpatialGridIndex> {
-	const res = await fetch(`/tiles/${assetName}/grid.sidx`);
-	if (!res.ok) throw new Error(`Failed to load grid.sidx for ${assetName}`);
+	const entry = await getAssetManifestEntry(assetName);
+	const gridUrl = resolveArtifactUrl(entry.artifacts.grid);
+	const res = await fetch(gridUrl);
+	if (!res.ok) throw new Error(`Failed to load grid index for ${assetName} (HTTP ${res.status})`);
 	const buf = await res.arrayBuffer();
 	const view = new DataView(buf);
 
@@ -82,7 +85,7 @@ export async function loadSpatialGridIndex(assetName: string): Promise<SpatialGr
 		const localX = x - (px << shift);
 		const localY = y - (py << shift);
 		const localMorton = morton2D(localX, localY);
-		const targetId = ((z - macroZoom) << 28) | (localMorton & 0x0fffffff);
+		const targetId = ((shift << 28) | (localMorton & 0x0fffffff)) >>> 0;
 
 		// Binary search the contiguous [start_id, length] pairs for this parent
 		const baseIdx = parent.offset >> 2;

@@ -6,7 +6,8 @@
 	import { DataFilterExtension, PathStyleExtension } from '@deck.gl/extensions';
 	import maplibregl from 'maplibre-gl';
 	import 'maplibre-gl/dist/maplibre-gl.css';
-	import { parseSbufTile } from '$lib/loaders/sbuf';
+	import { getAssetManifestEntry, resolveArtifactUrl } from '$lib/loaders/manifest';
+	import { SbufPackClient } from '$lib/loaders/sbufpack';
 	import { loadTileMetadata, type TileMetadataContext } from '$lib/loaders/tileMetadata';
 	import { loadSpatialGridIndex, type SpatialGridIndex } from '$lib/loaders/spatialGrid';
 	import MapTooltip from '$lib/components/MapTooltip.svelte';
@@ -46,6 +47,7 @@
 
 	let tileMeta = $state<TileMetadataContext | null>(null);
 	let gridIndex = $state<SpatialGridIndex | null>(null);
+	let packClient = $state<SbufPackClient | null>(null);
 	let isLocating = $state(false);
 
 	let initialViewState = {
@@ -67,14 +69,18 @@
 
 	onMount(async () => {
 		try {
+			const entry = await getAssetManifestEntry('new_zealand_water_pipes');
+			const pack = new SbufPackClient(resolveArtifactUrl(entry.artifacts.archive));
 			const [meta, index] = await Promise.all([
 				loadTileMetadata('new_zealand_water_pipes'),
-				loadSpatialGridIndex('new_zealand_water_pipes')
+				loadSpatialGridIndex('new_zealand_water_pipes'),
+				pack.init()
 			]);
 			tileMeta = meta;
 			gridIndex = index;
+			packClient = pack;
 		} catch (err) {
-			console.error('Failed to load tile metadata or spatial grid index:', err);
+			console.error('Failed to load tile metadata, spatial grid index, or sbufpack archive:', err);
 		}
 	});
 
@@ -104,7 +110,7 @@
 	}
 
 	// Dynamic Display Config Lookups from Compiled Union Metadata
-	let displayConfig = $derived((tileMeta as any)?.display || null);
+	let displayConfig = $derived(tileMeta?.display ?? null);
 
 	let systemColorMap = $derived.by(() => {
 		const map: Record<number, [number, number, number, number]> = { ...DEFAULT_SYSTEM_COLORS };
@@ -323,9 +329,10 @@
 		const activeLayers = [];
 		const activeZoom = Math.floor(currentZoom);
 
-		if (tileMeta && gridIndex) {
+		if (tileMeta && gridIndex && packClient) {
 			const meta = tileMeta;
 			const idx = gridIndex;
+			const pack = packClient;
 			const sysColors = systemColorMap;
 			const hierMap = hierarchyLodMap;
 			const dp = deckPropsConfig;
@@ -333,9 +340,8 @@
 			activeLayers.push(
 				new TileLayer({
 					id: 'tiles-nz-water-pipes',
-					data: '/tiles/new_zealand_water_pipes/{z}/{x}/{y}.sbuf',
-					minZoom: Math.min(6, idx.minZoom),
-					maxZoom: idx.maxZoom,
+					minZoom: pack.minZoom,
+					maxZoom: pack.maxZoom,
 					tileSize: 512,
 					refinementStrategy: 'best-available',
 					pickable: true,
@@ -350,12 +356,7 @@
 					getTileData: async (tile) => {
 						const { x, y, z } = tile.index;
 						if (idx.hasTile && !idx.hasTile(z, x, y)) return null;
-
-						if (!tile.url) return null;
-						const res = await fetch(tile.url, { signal: tile.signal });
-						if (!res.ok || res.status === 204) return null;
-						const buf = await res.arrayBuffer();
-						return parseSbufTile(buf, x, y, z, meta.schema, 4096);
+						return pack.getTile(z, x, y, meta.schema, tile.signal, 4096);
 					},
 
 					renderSubLayers: (props: any) => {
