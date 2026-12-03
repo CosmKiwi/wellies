@@ -682,12 +682,18 @@
 			const filterKey = `${activeZoom}|${netKey}|${sysKey}|${hierSelKey}|${matKey}|${showUnknown}|${hierKey}`;
 			const unknownMidYear = (yearRange[0] + yearRange[1]) / 2;
 
+			const hasSelectedPipe = Boolean(
+				pinnedTooltip?.type === 'pipe' && pinnedTooltip.highlight?.path.length
+			);
+			const pipeLayerOpacity = hasSelectedPipe ? 0.28 : 1;
+
 			activeLayers.push(
 				new TileLayer<ParsedSbufTile | null>({
 					id: 'tiles-nz-water-pipes',
 					minZoom: pack.minZoom,
 					maxZoom: pack.maxZoom,
 					tileSize: 512,
+					opacity: pipeLayerOpacity,
 					refinementStrategy: 'best-available',
 					pickable: true,
 					autoHighlight: true,
@@ -756,7 +762,15 @@
 					},
 
 					updateTriggers: {
-						renderSubLayers: [colorKey, hierKey, filterKey, yearRange[0], yearRange[1], dp]
+						renderSubLayers: [
+							colorKey,
+							hierKey,
+							filterKey,
+							yearRange[0],
+							yearRange[1],
+							dp,
+							pipeLayerOpacity
+						]
 					}
 				})
 			);
