@@ -1,37 +1,22 @@
 {
-  "name": "wellies",
-  "private": true,
-  "type": "module",
-  "workspaces": [
-    "apps/*",
-    "packages/*"
-  ],
-  "scripts": {
-    "dev": "vite apps/web",
-    "build": "vite build apps/web",
-    "preview": "vite preview apps/web"
-  },
-  "devDependencies": {
-    "@tailwindcss/vite": "^4.2.2",
-    "@types/bun": "latest",
-    "autoprefixer": "^10.4.27",
-    "esbuild": "^0.28.0",
-    "postcss": "^8.5.9",
-    "rollup": "^4.60.1",
-    "tailwindcss": "^4.2.2",
-    "typescript": "^5.9.3",
-    "vite-plugin-top-level-await": "^1.6.0",
-    "vite-plugin-wasm": "^3.6.0"
-  },
-  "dependencies": {
-    "@deck.gl/core": "^9.2.11",
-    "@deck.gl/extensions": "^9.2.11",
-    "@deck.gl/layers": "^9.2.11",
-    "@geoarrow/deck.gl-layers": "^0.3.1",
-    "apache-arrow": "^21.1.0",
-    "eventemitter3": "^5.0.4",
-    "maplibre-gl": "^5.22.0",
-    "umbrellajs": "^3.3.3",
-    "vite": "^8.0.7"
-  }
+	"name": "wellies",
+	"private": true,
+	"type": "module",
+	"workspaces": [
+		"apps/*",
+		"wellies-proxy"
+	],
+	"scripts": {
+		"dev": "bun --filter web dev",
+		"build": "bun --filter web build",
+		"preview": "bun --filter web preview",
+		"check": "bun --filter web check",
+		"lint": "bun --filter web lint",
+		"proxy:dev": "bun --filter wellies-proxy dev",
+		"proxy:test": "bun --filter wellies-proxy test",
+		"proxy:deploy": "bun --filter wellies-proxy deploy"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.4.5"
+	}
 }

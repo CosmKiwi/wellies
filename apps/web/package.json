@@ -45,10 +45,10 @@
 		"vite": "^8.0.7"
 	},
 	"dependencies": {
-		"@deck.gl/core": "9.2.11",
-		"@deck.gl/extensions": "9.2.11",
-		"@deck.gl/geo-layers": "9.2.11",
-		"@deck.gl/layers": "9.2.11",
+		"@deck.gl/core": "^9.4.2",
+		"@deck.gl/extensions": "^9.4.2",
+		"@deck.gl/geo-layers": "^9.4.2",
+		"@deck.gl/layers": "^9.4.2",
 		"apache-arrow": "^21.1.0",
 		"maplibre-gl": "^5.23.0"
 	}
