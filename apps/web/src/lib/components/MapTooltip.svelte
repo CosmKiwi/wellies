@@ -28,10 +28,26 @@
 		x,
 		y,
 		type,
-		data
+		data,
+		pinned = false,
+		onClose
 	}:
-		| { x: number; y: number; type: 'leak'; data: LeakTooltipData }
-		| { x: number; y: number; type: 'pipe'; data: PipeTooltipData } = $props();
+		| {
+				x: number;
+				y: number;
+				type: 'leak';
+				data: LeakTooltipData;
+				pinned?: boolean;
+				onClose?: () => void;
+		  }
+		| {
+				x: number;
+				y: number;
+				type: 'pipe';
+				data: PipeTooltipData;
+				pinned?: boolean;
+				onClose?: () => void;
+		  } = $props();
 
 	let clampX = $derived(
 		typeof window !== 'undefined' && x + 340 > window.innerWidth ? x - 320 : x + 16
@@ -42,19 +58,35 @@
 </script>
 
 <div
-	class="pointer-events-none absolute top-0 left-0 z-[1000] will-change-transform"
+	class="{pinned
+		? 'pointer-events-auto'
+		: 'pointer-events-none'} absolute top-0 left-0 z-[1000] will-change-transform"
 	style="transform: translate3d({clampX}px, {clampY}px, 0);"
 >
 	{#if type === 'leak'}
 		{@const leak = data as LeakTooltipData}
 		<div
-			class="rounded-xl border border-red-500/40 bg-slate-950/95 p-3 font-mono text-xs text-white shadow-2xl backdrop-blur-md"
+			class="rounded-xl border {pinned
+				? 'border-red-400/70 ring-1 ring-red-400/30'
+				: 'border-red-500/40'} bg-slate-950/95 p-3 font-mono text-xs text-white shadow-2xl backdrop-blur-md"
 		>
 			<div class="mb-1.5 flex items-center justify-between gap-3">
 				<span class="font-bold tracking-wide text-red-400 uppercase">ACTIVE LEAK</span>
-				<span class="rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-bold text-red-300">
-					{leak.priority}
-				</span>
+				<div class="flex items-center gap-1.5">
+					<span class="rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-bold text-red-300">
+						{leak.priority}
+					</span>
+					{#if pinned && onClose}
+						<button
+							type="button"
+							onclick={onClose}
+							aria-label="Close tooltip"
+							class="cursor-pointer rounded p-0.5 text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+						>
+							✕
+						</button>
+					{/if}
+				</div>
 			</div>
 			<div class="space-y-1 border-t border-slate-800 pt-1.5 text-slate-300">
 				<div><span class="text-slate-500">Status:</span> {leak.status}</div>
@@ -71,7 +103,9 @@
 					: 'bg-orange-500/20 text-orange-400 border-orange-500/30'}
 
 		<div
-			class="w-80 rounded-xl border border-slate-700 bg-slate-950/95 p-3.5 font-sans text-xs text-white shadow-2xl backdrop-blur-md"
+			class="w-80 rounded-xl border {pinned
+				? 'border-blue-400/70 ring-1 ring-blue-400/30'
+				: 'border-slate-700'} bg-slate-950/95 p-3.5 font-sans text-xs text-white shadow-2xl backdrop-blur-md"
 		>
 			<div class="mb-2 flex items-center justify-between gap-2">
 				<span
@@ -79,7 +113,19 @@
 				>
 					{pipe.sysName}
 				</span>
-				<span class="font-mono text-[10px] text-slate-400">{pipe.netName}</span>
+				<div class="flex items-center gap-2">
+					<span class="font-mono text-[10px] text-slate-400">{pipe.netName}</span>
+					{#if pinned && onClose}
+						<button
+							type="button"
+							onclick={onClose}
+							aria-label="Close tooltip"
+							class="cursor-pointer rounded px-1 py-0.5 text-[11px] leading-none text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+						>
+							✕
+						</button>
+					{/if}
+				</div>
 			</div>
 
 			<!-- Headline: SI gap between diameter and units -->

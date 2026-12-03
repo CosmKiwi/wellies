@@ -29,8 +29,12 @@
 	import { onMount } from 'svelte';
 
 	type TooltipState =
-		| { x: number; y: number; type: 'leak'; data: LeakTooltipData }
-		| { x: number; y: number; type: 'pipe'; data: PipeTooltipData };
+		| { key: string; x: number; y: number; type: 'leak'; data: LeakTooltipData }
+		| { key: string; x: number; y: number; type: 'pipe'; data: PipeTooltipData };
+
+	interface TilePickingInfo extends PickingInfo {
+		tile?: { data?: ParsedSbufTile | null };
+	}
 
 	interface HierarchyLod {
 		minZoom: number;
@@ -92,7 +96,7 @@
 	let isLocating = $state(false);
 
 	const tileCache = new WeakMap<ParsedSbufTile, TileAttributeCache>();
-	const layerTileMap = new WeakMap<Layer, ParsedSbufTile>();
+	const layerTileMap: Record<string, ParsedSbufTile> = {};
 
 	let initialViewState = {
 		longitude: 174.7762,
@@ -103,7 +107,10 @@
 	};
 
 	let currentZoom = $state(initialViewState.zoom);
-	let tooltip = $state<TooltipState | null>(null);
+	let hoverTooltip = $state<TooltipState | null>(null);
+	let pinnedTooltip = $state<TooltipState | null>(null);
+	let activeTooltip = $derived(pinnedTooltip ?? hoverTooltip);
+	let isHoveringFeature = $state(false);
 
 	let pickRafId: number | null = null;
 	let pendingPointer: { x: number; y: number } | null = null;
@@ -373,20 +380,22 @@
 		);
 	}
 
-	function runPick(x: number, y: number) {
-		if (!deck) return;
-
-		const info: PickingInfo | null = deck.pickObject({ x, y, radius: 4 });
-
+	function buildTooltipFromPick(
+		info: TilePickingInfo | null,
+		x: number,
+		y: number
+	): TooltipState | null {
 		if (!info || info.index < 0 || !info.layer) {
-			if (tooltip) tooltip = null;
-			return;
+			return null;
 		}
+
+		const featureKey = `${info.layer.id}:${info.index}`;
 
 		if (info.layer.id === 'job_status' && jobStatusData) {
 			const row = jobStatusData.table?.get(info.index) as LeakRow | null | undefined;
 			if (row) {
-				tooltip = {
+				return {
+					key: featureKey,
 					x,
 					y,
 					type: 'leak',
@@ -396,11 +405,10 @@
 						watertype: row.watertype || 'N/A'
 					}
 				};
-				return;
 			}
 		}
 
-		const sbuf = layerTileMap.get(info.layer);
+		const sbuf = info.tile?.data ?? layerTileMap[info.layer.id];
 		if (sbuf) {
 			const idx = info.index;
 			const sysId = sbuf.getUint8(idx, 'system_type');
@@ -437,7 +445,8 @@
 			const matCatName = taxonomy?.material_category?.[matCatId]?.label || 'Unknown';
 			const matTypeName = taxonomy?.material_type?.[matTypeId]?.label || null;
 
-			tooltip = {
+			return {
+				key: featureKey,
 				x,
 				y,
 				type: 'pipe',
@@ -459,10 +468,38 @@
 					assetId
 				}
 			};
+		}
+
+		return null;
+	}
+
+	function runPick(x: number, y: number) {
+		if (!deck) return;
+
+		const info = deck.pickObject({ x, y, radius: 6 }) as TilePickingInfo | null;
+		const next = buildTooltipFromPick(info, x, y);
+		isHoveringFeature = next !== null;
+		if (!pinnedTooltip) {
+			hoverTooltip = next;
+		}
+	}
+
+	function handleDeckClick(info: PickingInfo) {
+		const picked = buildTooltipFromPick(info as TilePickingInfo, info.x, info.y);
+		if (!picked) {
+			pinnedTooltip = null;
+			hoverTooltip = null;
 			return;
 		}
 
-		tooltip = null;
+		// Toggle off if clicking the currently pinned feature
+		if (pinnedTooltip && pinnedTooltip.key === picked.key) {
+			pinnedTooltip = null;
+			return;
+		}
+
+		pinnedTooltip = picked;
+		hoverTooltip = null;
 	}
 
 	function onPointerMove(e: MouseEvent) {
@@ -488,7 +525,8 @@
 			cancelAnimationFrame(pickRafId);
 			pickRafId = null;
 		}
-		tooltip = null;
+		isHoveringFeature = false;
+		hoverTooltip = null;
 	}
 
 	$effect(() => {
@@ -507,9 +545,13 @@
 			canvas,
 			initialViewState,
 			controller: true,
+			pickingRadius: 6,
+			getCursor: ({ isDragging, isHovering }) =>
+				isDragging ? 'grabbing' : isHovering || isHoveringFeature ? 'pointer' : 'grab',
+			onClick: handleDeckClick,
 			onViewStateChange: ({ viewState }) => {
 				currentZoom = viewState.zoom;
-				tooltip = null;
+				hoverTooltip = null;
 				map?.jumpTo({
 					center: [viewState.longitude, viewState.latitude],
 					zoom: viewState.zoom,
@@ -629,7 +671,7 @@
 							]
 						});
 
-						layerTileMap.set(pathLayer, data);
+						layerTileMap[pathLayer.id] = data;
 						return pathLayer;
 					},
 
@@ -708,6 +750,15 @@
 	});
 </script>
 
+<svelte:window
+	onkeydown={(e) => {
+		if (e.key === 'Escape') {
+			pinnedTooltip = null;
+			hoverTooltip = null;
+		}
+	}}
+/>
+
 <div class="relative h-full w-full overflow-hidden bg-slate-900 select-none">
 	<div bind:this={mapContainer} class="pointer-events-none absolute inset-0 h-full w-full"></div>
 
@@ -716,13 +767,28 @@
 		onmousemove={onPointerMove}
 		onmouseleave={onPointerLeave}
 		class="absolute inset-0 h-full w-full focus:outline-none"
+		style="cursor: {isHoveringFeature ? 'pointer' : ''};"
 	></canvas>
 
-	{#if tooltip}
-		{#if tooltip.type === 'leak'}
-			<MapTooltip x={tooltip.x} y={tooltip.y} type="leak" data={tooltip.data} />
+	{#if activeTooltip}
+		{#if activeTooltip.type === 'leak'}
+			<MapTooltip
+				x={activeTooltip.x}
+				y={activeTooltip.y}
+				type="leak"
+				data={activeTooltip.data}
+				pinned={pinnedTooltip !== null}
+				onClose={() => (pinnedTooltip = null)}
+			/>
 		{:else}
-			<MapTooltip x={tooltip.x} y={tooltip.y} type="pipe" data={tooltip.data} />
+			<MapTooltip
+				x={activeTooltip.x}
+				y={activeTooltip.y}
+				type="pipe"
+				data={activeTooltip.data}
+				pinned={pinnedTooltip !== null}
+				onClose={() => (pinnedTooltip = null)}
+			/>
 		{/if}
 	{/if}
 
