@@ -6,76 +6,79 @@
 
 # Wellies
 
-View the live app here: <a href="https://wellies.app">https://wellies.app</a></strong>
+View the live app here: <a href="https://wellies.app">https://wellies.app</a>
 
-**Wellies** is an independent, open-source tool designed to visualize the water infrastructure of the Wellington Region. It provides a historical and spatial overview of networks using publicly available data.
+**Wellies** is an independent, open-source civil infrastructure platform for exploring and benchmarking municipal 3-waters networks (Potable, Stormwater, and Wastewater) across New Zealand using publicly available council GIS data.
 
 ---
 
-## 🏗️ System Architecture
+## System Architecture
 
-Wellies is a high-performance web mapping application built to handle large-scale geospatial data. It uses a fully decoupled, zero-copy binary streaming pipeline.
+Wellies uses a zero-copy binary spatial pipeline paired with a client-side WebGL renderer and OLAP aggregate cube:
 
-* **Visuals:** [Deck.gl](https://deck.gl/) & [MapLibre](https://maplibre.org/)
-* **Format:** [Apache Arrow](https://arrow.apache.org/) (Zero-copy IPC streams via native HTTP GZIP)
-* **Pipeline:** [Plombery](https://github.com/lucafaggianelli/plombery) & [anyio](https://anyio.readthedocs.io/)
-* **Interface:** [Umbrella JS](https://umbrellajs.com/)
+* **Frontend (`apps/web`)**: [Svelte 5](https://svelte.dev/) + [SvelteKit](https://kit.svelte.dev/) + [Tailwind CSS v4](https://tailwindcss.com/)
+* **Rendering**: [Deck.gl 9](https://deck.gl/) (WebGL binary `PathLayer` / `TileLayer` / `ScatterplotLayer`) over [MapLibre GL JS](https://maplibre.org/)
+* **Spatial Formats** (compiled by the companion **Kea** Polars/Bun ETL pipeline):
+  * `.sbufpack` v1 — Single HTTP `Range`-request tile archive with sorted Morton-key directory and per-tile gzip
+  * `.sbuf` v3 — 4-byte-aligned binary vector tiles with quantized `Int16` coordinates, fixed-stride attribute structs, and UTF-8 string table
+  * `.sidx` — Morton-coded run-length-encoded spatial grid index for skipping empty tile lookups
+  * `.sagg` — In-memory binary aggregate cube powering real-time KPIs, install-year histograms, and national council benchmarking
+* **Edge Proxy (`wellies-proxy`)**: Cloudflare Worker serving content-hashed R2 artifacts with HTTP `Range` (`206 Partial Content`), CORS, and immutable caching
 
-This repository uses [Bun](https://bun.sh/) workspaces and is organized into the following components:
+---
 
-* `apps/web`: The main frontend client built with Vite and TypeScript.
-* `packages/pipeline`: A Python-based ingestion system that fetches raw GIS data, processes it, and continuously publishes compressed Apache Arrow buffers.
-* `wellies-proxy`: A Cloudflare Worker handling secure, edge-cached proxy routing to an R2 asset bucket.
-
-## 🚀 Getting Started
+## Getting Started
 
 Ensure you have [Bun](https://bun.sh/) installed.
 
 ### 1. Install Dependencies
-Run the following from the root directory to install all workspace dependencies:
+
+From the repository root:
+
 ```bash
 bun install
 ```
 
 ### 2. Local Development
-Run the Web App (Frontend):
+
+Run the Web App (`apps/web`):
 
 ```bash
-bun run dev
+bun dev
 ```
-Starts the Vite development server for the apps/web project.
 
-Run the Proxy:
+In development mode, the frontend loads `manifest.json` and spatial buffer artifacts from `apps/web/static/` (or from `VITE_DATA_HOST` if set).
+
+Run the Cloudflare Worker Proxy (`wellies-proxy`):
 
 ```bash
-cd wellies-proxy
-bun run dev
+bun run proxy:dev
 ```
-Starts the local Cloudflare Wrangler environment.
 
-Run the Pipeline Engine:
-The pipeline requires Python. We recommend using uv or creating a virtual environment:
+### 3. Checks, Linting & Tests
 
 ```bash
-cd packages/pipeline
-uv sync
-uv run tasks.py
+bun run check       # SvelteKit sync + svelte-check
+bun run lint        # Prettier + ESLint in apps/web
+bun run build       # Production build of apps/web
+bun run proxy:test  # Vitest suite for wellies-proxy
 ```
-Note: The pipeline uses the WELLIES_DATA_DIR environment variable to determine where .arrow.gz files are compiled. If unset, it attempts to drop files directly into apps/web/public/data.
 
-### 📊 Data & Credits
-Infrastructure Data: Wellington Water Open Data Portal (WCC, HCC, UHCC, PCC, SWDC, and GWRC).
+---
 
-Basemaps: © OpenStreetMap contributors, styled by CARTO.
+## Data & Credits
 
-### ⚠️ Disclaimer & Data Accuracy
-Third-Party Tool: This application is strictly independent. It is not affiliated with or endorsed by Wellington Water Ltd or any regional council.
+* **Infrastructure Data**: Open GIS data published by participating New Zealand municipal councils and water authorities.
+* **Basemaps**: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, styled by [CARTO](https://carto.com/attributions).
 
-Educational Use Only: Not suitable for engineering design, property development, or on-site decision-making.
+## Disclaimer & Data Accuracy
 
-No Liability: By using this app, you acknowledge that the creators are not responsible for any loss or damage arising from reliance on this information.
+* **Third-Party Tool**: Strictly independent and not affiliated with or endorsed by any municipal council or water authority.
+* **Educational & Benchmarking Use Only**: Not suitable for engineering design, excavation, property development, or on-site decision-making.
+* **No Liability**: Creators and maintainers are not liable for any loss, damage, or disruption arising from reliance on this data.
 
-### 📜 License
-This project is licensed under the MIT License - see the LICENSE file for details.
+## License
+
+MIT License — see [LICENSE](LICENSE) for details.
 
 Copyright (c) 2026 @CosmKiwi

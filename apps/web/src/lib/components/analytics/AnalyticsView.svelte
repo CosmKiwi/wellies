@@ -122,14 +122,18 @@
 	</div>
 
 	{#if !cube}
-		<div class="rounded-2xl border border-slate-800 bg-slate-900/60 p-12 text-center text-sm text-slate-400">
+		<div
+			class="rounded-2xl border border-slate-800 bg-slate-900/60 p-12 text-center text-sm text-slate-400"
+		>
 			Loading aggregate cube...
 		</div>
 	{:else}
 		<!-- KPI Summary Row -->
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
 			<div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 backdrop-blur-xl">
-				<div class="text-[10px] font-bold tracking-widest text-slate-500 uppercase">Total Assets</div>
+				<div class="text-[10px] font-bold tracking-widest text-slate-500 uppercase">
+					Total Assets
+				</div>
 				<div class="mt-2 font-mono text-2xl font-bold text-white">
 					{summary.assetCount.toLocaleString()}
 				</div>

@@ -7,26 +7,36 @@
 	import AnalyticsView from '$lib/components/analytics/AnalyticsView.svelte';
 	import DisclaimerModal from '$lib/components/DisclaimerModal.svelte';
 	import { Map as MapIcon, BarChart3, Info } from '@lucide/svelte';
-	import { fetchUtilityData, getManifest } from '$lib/data-pipeline';
+	import { MAX_INSTALL_YEAR, MIN_INSTALL_YEAR } from '$lib/constants';
+	import {
+		fetchUtilityData,
+		getManifest,
+		type LegacyManifest,
+		type UtilityBinaryData
+	} from '$lib/data-pipeline';
 	import { fetchAggregateCube, type SpatialAggregateCube } from '$lib/loaders/sagg';
-	import { loadTileMetadata, type TileMetadataContext } from '$lib/loaders/tileMetadata';
+	import {
+		loadTileMetadata,
+		type TileMetadataContext,
+		type TileTaxonomy
+	} from '$lib/loaders/tileMetadata';
 
 	let currentView = $state<'map' | 'analytics'>('map');
 
-	// Filters & Selections with SvelteSet
-	let selectedNetworks = $state(new SvelteSet<number>()); // empty = All NZ
-	let activeSystems = $state(new SvelteSet<number>([1, 2, 3])); // 1 = Potable, 2 = Storm, 3 = Waste
-	let selectedHierarchies = $state(new SvelteSet<number>());
-	let selectedMaterialCategories = $state(new SvelteSet<number>());
+	// Filters & Selections with SvelteSet (already reactive without $state)
+	let selectedNetworks = new SvelteSet<number>(); // empty = All NZ
+	let activeSystems = new SvelteSet<number>([1, 2, 3]); // 1 = Potable, 2 = Storm, 3 = Waste
+	let selectedHierarchies = new SvelteSet<number>();
+	let selectedMaterialCategories = new SvelteSet<number>();
 
-	let yearRange = $state<[number, number]>([1870, 2026]);
+	let yearRange = $state<[number, number]>([MIN_INSTALL_YEAR, MAX_INSTALL_YEAR]);
 	let showUnknown = $state(true);
 	let showLeaks = $state(true);
 	let colorMode = $state('default');
 	let showDisclaimer = $state(false);
 
 	// Throttled install range dedicated to <Map>
-	let mapYearRange = $state<[number, number]>([1870, 2026]);
+	let mapYearRange = $state<[number, number]>([MIN_INSTALL_YEAR, MAX_INSTALL_YEAR]);
 	let rafId: number | null = null;
 
 	$effect(() => {
@@ -41,22 +51,23 @@
 		};
 	});
 
-	let jobStatusData = $state<any>(null);
-	let manifestData = $state<any>(null);
+	let jobStatusData = $state<UtilityBinaryData | null>(null);
+	let manifestData = $state<LegacyManifest | null>(null);
 	let tileMeta = $state<TileMetadataContext | null>(null);
-	let taxonomy = $state<any>(null);
+	let taxonomy = $state<TileTaxonomy | null>(null);
 	let cube = $state<SpatialAggregateCube | null>(null);
-	let isCubeLoading = $state(true);
 
 	// Reactive aggregate query for the map panel (single pass over SAGG cube)
 	let stats = $derived.by(() => {
-		const numBins = 2026 - 1870 + 1;
+		const numBins = MAX_INSTALL_YEAR - MIN_INSTALL_YEAR + 1;
 		if (!cube || activeSystems.size === 0) {
 			return {
 				assetCount: 0,
 				totalLengthKm: 0,
 				avgRemainingLife: null,
-				histogram: new Array(numBins).fill(0)
+				histogram: new Array(numBins).fill(0),
+				minYear: MIN_INSTALL_YEAR,
+				maxYear: MAX_INSTALL_YEAR
 			};
 		}
 
@@ -64,20 +75,20 @@
 			networkIds: selectedNetworks.size > 0 ? selectedNetworks : null,
 			systemTypes: activeSystems,
 			networkHierarchies: selectedHierarchies.size > 0 ? selectedHierarchies : null,
-			materialCategories:
-				selectedMaterialCategories.size > 0 ? selectedMaterialCategories : null,
+			materialCategories: selectedMaterialCategories.size > 0 ? selectedMaterialCategories : null,
 			yearRange,
 			includeUnknown: showUnknown
 		});
 	});
 
 	$effect(() => {
-		getManifest().then((data) => (manifestData = data));
+		getManifest()
+			.then((data) => (manifestData = data))
+			.catch((err) => console.error('Failed to fetch legacy manifest:', err));
 		fetchUtilityData('job_status', true).then((data) => (jobStatusData = data));
 	});
 
 	onMount(async () => {
-		isCubeLoading = true;
 		try {
 			const [cubeInstance, meta] = await Promise.all([
 				fetchAggregateCube('new_zealand_water_pipes'),
@@ -88,8 +99,6 @@
 			taxonomy = meta.taxonomy;
 		} catch (err) {
 			console.error('Failed to initialize engine artifacts:', err);
-		} finally {
-			isCubeLoading = false;
 		}
 	});
 </script>
@@ -146,10 +155,10 @@
 	<!-- CONTROL PANEL (Map mode only) -->
 	{#if currentView === 'map'}
 		<ControlPanel
-			bind:selectedNetworks
-			bind:activeSystems
-			bind:selectedHierarchies
-			bind:selectedMaterialCategories
+			{selectedNetworks}
+			{activeSystems}
+			{selectedHierarchies}
+			{selectedMaterialCategories}
 			bind:yearRange
 			bind:showUnknown
 			bind:showLeaks
@@ -157,7 +166,6 @@
 			{stats}
 			{taxonomy}
 			{tileMeta}
-			isLoading={isCubeLoading}
 			bind:showDisclaimer
 		/>
 	{/if}
@@ -181,7 +189,7 @@
 	<!-- ANALYTICS CANVAS: full-width responsive dashboard -->
 	{#if currentView === 'analytics'}
 		<div class="relative z-10 h-full w-full overflow-y-auto bg-slate-950/95 p-6 pt-20">
-			<AnalyticsView {cube} {taxonomy} bind:activeSystems />
+			<AnalyticsView {cube} {taxonomy} {activeSystems} />
 		</div>
 	{/if}
 

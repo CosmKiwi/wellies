@@ -1,11 +1,23 @@
 <!-- apps/web/src/lib/components/DisclaimerModal.svelte -->
 <script lang="ts">
+	import type { LegacyManifest, LegacyManifestFileInfo } from '$lib/data-pipeline';
+
 	interface Props {
 		open: boolean;
-		manifestData?: Record<string, any> | null;
+		manifestData?: LegacyManifest | null;
 	}
 
 	let { open = $bindable(false), manifestData = null }: Props = $props();
+
+	let freshnessEntries = $derived.by(() => {
+		if (!manifestData) return [];
+		return Object.entries(manifestData)
+			.filter(([, info]) => Boolean((info as LegacyManifestFileInfo | null)?.latest_file))
+			.map(([key, info]) => ({
+				key,
+				info: info as LegacyManifestFileInfo
+			}));
+	});
 </script>
 
 {#if open}
@@ -87,23 +99,21 @@
 						</h3>
 						<div class="grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] text-slate-400">
 							{#if manifestData}
-								{#each Object.entries(manifestData) as [key, fileInfo]: any}
-									{#if fileInfo?.latest_file}
-										<div class="truncate capitalize">
-											<span class="text-slate-300">{key.replace(/_/g, ' ')}:</span>
-										</div>
-										<div class="text-right font-mono text-blue-400">
-											{fileInfo.timestamp
-												? new Date(fileInfo.timestamp).toLocaleString(undefined, {
-														year: 'numeric',
-														month: 'short',
-														day: 'numeric',
-														hour: 'numeric',
-														minute: '2-digit'
-													})
-												: 'Synced'}
-										</div>
-									{/if}
+								{#each freshnessEntries as { key, info: fileInfo } (key)}
+									<div class="truncate capitalize">
+										<span class="text-slate-300">{key.replace(/_/g, ' ')}:</span>
+									</div>
+									<div class="text-right font-mono text-blue-400">
+										{fileInfo.timestamp
+											? new Date(fileInfo.timestamp).toLocaleString(undefined, {
+													year: 'numeric',
+													month: 'short',
+													day: 'numeric',
+													hour: 'numeric',
+													minute: '2-digit'
+												})
+											: 'Synced'}
+									</div>
 								{/each}
 							{:else}
 								<div class="col-span-2 animate-pulse text-slate-500">Checking sync status...</div>

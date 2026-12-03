@@ -1,9 +1,11 @@
 <!-- apps/web/src/lib/components/DualRangeSlider.svelte -->
 <script lang="ts">
+	import { MAX_INSTALL_YEAR, MIN_INSTALL_YEAR } from '$lib/constants';
+
 	let {
-		value = $bindable([1870, 2026]),
-		min = 1870,
-		max = 2026,
+		value = $bindable([MIN_INSTALL_YEAR, MAX_INSTALL_YEAR]),
+		min = MIN_INSTALL_YEAR,
+		max = MAX_INSTALL_YEAR,
 		step = 1,
 		class: className = ''
 	}: {

@@ -1,6 +1,9 @@
 <!-- apps/web/src/lib/components/ControlPanel.svelte -->
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
+	import { MAX_INSTALL_YEAR, MIN_INSTALL_YEAR } from '$lib/constants';
+	import type { SaggQueryResult } from '$lib/loaders/sagg';
+	import type { TileMetadataContext, TileTaxonomy } from '$lib/loaders/tileMetadata';
 	import DualRangeSlider from '$lib/components/DualRangeSlider.svelte';
 
 	let {
@@ -8,14 +11,20 @@
 		activeSystems = $bindable(new SvelteSet([1, 2, 3])),
 		selectedHierarchies = $bindable(new SvelteSet()),
 		selectedMaterialCategories = $bindable(new SvelteSet()),
-		yearRange = $bindable([1870, 2026]),
+		yearRange = $bindable([MIN_INSTALL_YEAR, MAX_INSTALL_YEAR]),
 		showUnknown = $bindable(true),
 		showLeaks = $bindable(true),
 		colorMode = $bindable('default'),
-		stats = { assetCount: 0, totalLengthKm: 0, histogram: [], avgRemainingLife: null },
+		stats = {
+			assetCount: 0,
+			totalLengthKm: 0,
+			histogram: [],
+			avgRemainingLife: null,
+			minYear: MIN_INSTALL_YEAR,
+			maxYear: MAX_INSTALL_YEAR
+		},
 		taxonomy = null,
 		tileMeta = null,
-		isLoading = false,
 		showDisclaimer = $bindable(false)
 	}: {
 		selectedNetworks: SvelteSet<number>;
@@ -26,10 +35,9 @@
 		showUnknown: boolean;
 		showLeaks: boolean;
 		colorMode: string;
-		stats: any;
-		taxonomy: any;
-		tileMeta?: any;
-		isLoading: boolean;
+		stats: SaggQueryResult;
+		taxonomy: TileTaxonomy | null;
+		tileMeta?: TileMetadataContext | null;
 		showDisclaimer: boolean;
 	} = $props();
 
@@ -39,7 +47,7 @@
 
 	let networks = $derived(
 		taxonomy?.network_id
-			? Object.entries(taxonomy.network_id).map(([k, v]: [string, any]) => ({
+			? Object.entries(taxonomy.network_id).map(([k, v]) => ({
 					id: Number(k),
 					label: v.label
 				}))
@@ -48,7 +56,7 @@
 
 	let hierarchies = $derived(
 		taxonomy?.network_hierarchy
-			? Object.entries(taxonomy.network_hierarchy).map(([k, v]: [string, any]) => ({
+			? Object.entries(taxonomy.network_hierarchy).map(([k, v]) => ({
 					id: Number(k),
 					label: v.label
 				}))
@@ -57,7 +65,7 @@
 
 	let materialCategories = $derived(
 		taxonomy?.material_category
-			? Object.entries(taxonomy.material_category).map(([k, v]: [string, any]) => ({
+			? Object.entries(taxonomy.material_category).map(([k, v]) => ({
 					id: Number(k),
 					label: v.label
 				}))
@@ -168,9 +176,9 @@
 		});
 		const pathData = `M 0 100 L ${points.join(' ')} L 100 100 Z`;
 
-		const range = 2026 - 1870;
-		const startPct = ((yearRange[0] - 1870) / range) * 100;
-		const endPct = ((yearRange[1] - 1870) / range) * 100;
+		const range = MAX_INSTALL_YEAR - MIN_INSTALL_YEAR;
+		const startPct = ((yearRange[0] - MIN_INSTALL_YEAR) / range) * 100;
+		const endPct = ((yearRange[1] - MIN_INSTALL_YEAR) / range) * 100;
 
 		return { pathData, startPct, endPct };
 	});
@@ -329,9 +337,9 @@
 
 		<!-- 3-Way Dynamic System Type Toggles -->
 		<div class="mb-6 grid grid-cols-3 gap-1 rounded-xl border border-slate-800 bg-slate-900 p-1">
-			{#each SYSTEM_DEFINITIONS as sys}
+			{#each SYSTEM_DEFINITIONS as sys (sys.id)}
 				{@const isActive = activeSystems.has(sys.id)}
-				{@const [r, g, b, a] = systemColorMap[sys.id] || DEFAULT_SYSTEM_COLORS[sys.id]}
+				{@const [r, g, b] = systemColorMap[sys.id] || DEFAULT_SYSTEM_COLORS[sys.id]}
 				<button
 					type="button"
 					onclick={() => toggleSystem(sys.id)}
@@ -377,7 +385,12 @@
 			</div>
 
 			<div class="px-1 pt-1">
-				<DualRangeSlider bind:value={yearRange} min={1870} max={2026} step={1} />
+				<DualRangeSlider
+					bind:value={yearRange}
+					min={MIN_INSTALL_YEAR}
+					max={MAX_INSTALL_YEAR}
+					step={1}
+				/>
 			</div>
 		</div>
 

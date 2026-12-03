@@ -1,16 +1,37 @@
 <!-- apps/web/src/lib/components/MapTooltip.svelte -->
 <script lang="ts">
+	export interface LeakTooltipData {
+		status: string;
+		priority: string;
+		watertype: string;
+	}
+
+	export interface PipeTooltipData {
+		sysId: number;
+		sysName: string;
+		netName: string;
+		hierName: string;
+		matCatName: string;
+		matTypeName: string | null;
+		matRaw: string | null;
+		yr: number;
+		diam: number;
+		lengthM: number;
+		currentValue: number;
+		replacementCost: number;
+		expectedLife: number;
+		remainingLife: number | null;
+		assetId: string | null;
+	}
+
 	let {
 		x,
 		y,
 		type,
 		data
-	}: {
-		x: number;
-		y: number;
-		type: 'pipe' | 'leak';
-		data: any;
-	} = $props();
+	}:
+		| { x: number; y: number; type: 'leak'; data: LeakTooltipData }
+		| { x: number; y: number; type: 'pipe'; data: PipeTooltipData } = $props();
 
 	let clampX = $derived(
 		typeof window !== 'undefined' && x + 340 > window.innerWidth ? x - 320 : x + 16
@@ -25,26 +46,28 @@
 	style="transform: translate3d({clampX}px, {clampY}px, 0);"
 >
 	{#if type === 'leak'}
+		{@const leak = data as LeakTooltipData}
 		<div
 			class="rounded-xl border border-red-500/40 bg-slate-950/95 p-3 font-mono text-xs text-white shadow-2xl backdrop-blur-md"
 		>
 			<div class="mb-1.5 flex items-center justify-between gap-3">
 				<span class="font-bold tracking-wide text-red-400 uppercase">ACTIVE LEAK</span>
 				<span class="rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-bold text-red-300">
-					{data.priority}
+					{leak.priority}
 				</span>
 			</div>
 			<div class="space-y-1 border-t border-slate-800 pt-1.5 text-slate-300">
-				<div><span class="text-slate-500">Status:</span> {data.status}</div>
-				<div><span class="text-slate-500">Type:</span> {data.watertype}</div>
+				<div><span class="text-slate-500">Status:</span> {leak.status}</div>
+				<div><span class="text-slate-500">Type:</span> {leak.watertype}</div>
 			</div>
 		</div>
 	{:else if type === 'pipe'}
+		{@const pipe = data as PipeTooltipData}
 		{@const badgeColor =
-			data.sysId === 1
+			pipe.sysId === 1
 				? 'bg-blue-500/20 text-blue-400 border-blue-500/30'
-				: data.sysId === 2
-					? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+				: pipe.sysId === 2
+					? 'bg-purple-500/20 text-purple-400 border-purple-500/30'
 					: 'bg-orange-500/20 text-orange-400 border-orange-500/30'}
 
 		<div
@@ -54,26 +77,26 @@
 				<span
 					class="rounded border px-2 py-0.5 text-[10px] font-bold tracking-widest uppercase {badgeColor}"
 				>
-					{data.sysName}
+					{pipe.sysName}
 				</span>
-				<span class="font-mono text-[10px] text-slate-400">{data.netName}</span>
+				<span class="font-mono text-[10px] text-slate-400">{pipe.netName}</span>
 			</div>
 
 			<!-- Headline: SI gap between diameter and units -->
 			<div class="text-sm font-bold tracking-tight text-white">
-				{data.diam > 0 ? `${data.diam} mm ` : ''}{data.matTypeName || data.matCatName}
+				{pipe.diam > 0 ? `${pipe.diam} mm ` : ''}{pipe.matTypeName || pipe.matCatName}
 			</div>
 
 			<!-- Material Details: Canonical Category & Raw Asset String -->
 			<div class="mt-1.5 mb-2.5 flex flex-wrap items-center gap-1.5 text-[10px]">
 				<span class="rounded bg-slate-800/80 px-2 py-0.5 text-slate-400">
-					Category: <span class="font-semibold text-slate-200">{data.matCatName}</span>
+					Category: <span class="font-semibold text-slate-200">{pipe.matCatName}</span>
 				</span>
-				{#if data.matRaw && data.matRaw.trim() !== ''}
+				{#if pipe.matRaw && pipe.matRaw.trim() !== ''}
 					<span
 						class="rounded border border-slate-700/80 bg-slate-900 px-2 py-0.5 font-mono text-slate-400"
 					>
-						Raw: <span class="font-bold text-blue-300">{data.matRaw}</span>
+						Raw: <span class="font-bold text-blue-300">{pipe.matRaw}</span>
 					</span>
 				{/if}
 			</div>
@@ -83,35 +106,35 @@
 			>
 				<div>
 					<span class="text-slate-500">Hierarchy:</span>
-					<span class="text-slate-200">{data.hierName}</span>
+					<span class="text-slate-200">{pipe.hierName}</span>
 				</div>
 				<div>
 					<span class="text-slate-500">Installed:</span>
-					<span class="text-slate-200">{data.yr > 0 ? data.yr : 'Unknown'}</span>
+					<span class="text-slate-200">{pipe.yr > 0 ? pipe.yr : 'Unknown'}</span>
 				</div>
 				<div>
 					<span class="text-slate-500">Length:</span>
 					<span class="text-slate-200"
-						>{data.lengthM > 0 ? `${data.lengthM.toLocaleString()} m` : 'N/A'}</span
+						>{pipe.lengthM > 0 ? `${pipe.lengthM.toLocaleString()} m` : 'N/A'}</span
 					>
 				</div>
 				<div>
 					<span class="text-slate-500">Exp. Life:</span>
 					<span class="text-slate-200"
-						>{data.expectedLife > 0 ? `${data.expectedLife} yrs` : 'N/A'}</span
+						>{pipe.expectedLife > 0 ? `${pipe.expectedLife} yrs` : 'N/A'}</span
 					>
 				</div>
 
 				<!-- Remaining Design Life -->
 				<div class="col-span-2 flex items-center justify-between border-t border-slate-800/60 pt-1">
 					<span class="text-slate-500">Rem. Life:</span>
-					{#if data.remainingLife !== null}
-						{#if data.remainingLife > 0}
-							<span class="font-bold text-emerald-400">+{data.remainingLife} yrs</span>
-						{:else if data.remainingLife === 0}
+					{#if pipe.remainingLife !== null}
+						{#if pipe.remainingLife > 0}
+							<span class="font-bold text-emerald-400">+{pipe.remainingLife} yrs</span>
+						{:else if pipe.remainingLife === 0}
 							<span class="font-bold text-amber-400">Due renewal (0 yrs)</span>
 						{:else}
-							<span class="font-bold text-red-400">Overdue ({data.remainingLife} yrs)</span>
+							<span class="font-bold text-red-400">Overdue ({pipe.remainingLife} yrs)</span>
 						{/if}
 					{:else}
 						<span class="text-slate-500">N/A</span>
@@ -119,28 +142,28 @@
 				</div>
 
 				<!-- Financial Metrics -->
-				{#if data.replacementCost > 0}
+				{#if pipe.replacementCost > 0}
 					<div
 						class="col-span-2 flex items-center justify-between border-t border-slate-800/60 pt-1"
 					>
 						<span class="text-slate-500">Est. Replacement:</span>
-						<span class="font-bold text-slate-200">${data.replacementCost.toLocaleString()}</span>
+						<span class="font-bold text-slate-200">${pipe.replacementCost.toLocaleString()}</span>
 					</div>
 				{/if}
 
-				{#if data.currentValue > 0}
+				{#if pipe.currentValue > 0}
 					<div class="col-span-2 flex items-center justify-between pt-0.5">
 						<span class="text-slate-500">Est. Deprival Value:</span>
-						<span class="font-bold text-emerald-400">${data.currentValue.toLocaleString()}</span>
+						<span class="font-bold text-emerald-400">${pipe.currentValue.toLocaleString()}</span>
 					</div>
 				{/if}
 
-				{#if data.assetId}
+				{#if pipe.assetId}
 					<div
 						class="col-span-2 truncate border-t border-slate-800/40 pt-1 text-[10px] text-slate-500"
 					>
 						<span class="text-slate-600">ID:</span>
-						{data.assetId}
+						{pipe.assetId}
 					</div>
 				{/if}
 			</div>

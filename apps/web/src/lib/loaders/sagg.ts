@@ -1,4 +1,5 @@
 // apps/web/src/lib/loaders/sagg.ts
+import { MAX_INSTALL_YEAR, MIN_INSTALL_YEAR } from '$lib/constants';
 import { getAssetManifestEntry, resolveArtifactUrl } from './manifest';
 
 export interface SaggMeta {
@@ -64,7 +65,11 @@ export class SpatialAggregateCube {
 		};
 	}
 
-	public query(query: SaggFilterQuery, minYear = 1870, maxYear = 2026): SaggQueryResult {
+	public query(
+		query: SaggFilterQuery,
+		minYear = MIN_INSTALL_YEAR,
+		maxYear = MAX_INSTALL_YEAR
+	): SaggQueryResult {
 		const headerOffset = 16;
 		const stride = this.stride;
 		const rowCount = this.rowCount;
@@ -162,10 +167,7 @@ export async function fetchAggregateCube(assetName: string): Promise<SpatialAggr
 	const saggUrl = resolveArtifactUrl(entry.artifacts.aggregates);
 	const metaUrl = resolveArtifactUrl(entry.artifacts.aggregates_meta);
 
-	const [saggRes, metaRes] = await Promise.all([
-		fetch(saggUrl),
-		fetch(metaUrl).catch(() => null)
-	]);
+	const [saggRes, metaRes] = await Promise.all([fetch(saggUrl), fetch(metaUrl).catch(() => null)]);
 
 	if (!saggRes.ok) {
 		throw new Error(`Failed to load aggregate cube for ${assetName} (HTTP ${saggRes.status})`);

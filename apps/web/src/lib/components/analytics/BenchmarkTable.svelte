@@ -27,7 +27,9 @@
 
 	<div class="overflow-x-auto">
 		<table class="w-full text-left text-xs">
-			<thead class="border-b border-slate-800/80 bg-slate-950/60 text-[10px] tracking-widest text-slate-400 uppercase">
+			<thead
+				class="border-b border-slate-800/80 bg-slate-950/60 text-[10px] tracking-widest text-slate-400 uppercase"
+			>
 				<tr>
 					<th class="px-5 py-3 font-bold">Network</th>
 					<th class="px-4 py-3 text-right font-bold">Assets</th>
@@ -57,7 +59,8 @@
 							<td class="px-5 py-3 text-right">
 								{#if row.avgRemainingLife !== null}
 									<span
-										class="inline-block rounded-md px-2 py-0.5 text-[11px] font-bold {row.avgRemainingLife >= 30
+										class="inline-block rounded-md px-2 py-0.5 text-[11px] font-bold {row.avgRemainingLife >=
+										30
 											? 'bg-emerald-500/15 text-emerald-400'
 											: row.avgRemainingLife >= 10
 												? 'bg-amber-500/15 text-amber-400'

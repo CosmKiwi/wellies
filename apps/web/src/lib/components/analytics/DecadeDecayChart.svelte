@@ -9,16 +9,19 @@
 	} = $props();
 
 	let decades = $derived.by(() => {
-		const buckets = new Map<number, number>();
+		const buckets: Record<number, number> = {};
 		for (let i = 0; i < histogram.length; i++) {
 			const count = histogram[i] || 0;
 			const year = minYear + i;
 			const decade = Math.floor(year / 10) * 10;
-			buckets.set(decade, (buckets.get(decade) ?? 0) + count);
+			buckets[decade] = (buckets[decade] ?? 0) + count;
 		}
-		const entries = Array.from(buckets.entries())
-			.sort((a, b) => a[0] - b[0])
-			.map(([decade, count]) => ({ decade, label: `${decade}s`, count }));
+		const entries = Object.entries(buckets)
+			.map(([decStr, count]) => {
+				const decade = Number(decStr);
+				return { decade, label: `${decade}s`, count };
+			})
+			.sort((a, b) => a.decade - b.decade);
 		const maxCount = Math.max(...entries.map((e) => e.count), 1);
 		return entries.map((e) => ({
 			...e,

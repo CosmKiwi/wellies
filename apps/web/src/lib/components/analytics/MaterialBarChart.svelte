@@ -41,7 +41,8 @@
 					</div>
 					<div class="h-2 w-full overflow-hidden rounded-full bg-slate-800">
 						<div
-							class="h-full rounded-full transition-all duration-300 {BAR_COLORS[row.id] ?? 'bg-blue-500'}"
+							class="h-full rounded-full transition-all duration-300 {BAR_COLORS[row.id] ??
+								'bg-blue-500'}"
 							style="width: {Math.max(row.totalLengthKm > 0 ? 1 : 0, row.sharePct)}%;"
 						></div>
 					</div>
