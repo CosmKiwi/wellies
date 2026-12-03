@@ -115,6 +115,9 @@ export class SbufPackClient {
 	private async fetchRange(start: number, end: number, signal?: AbortSignal): Promise<ArrayBuffer> {
 		const res = await fetch(this.url, {
 			headers: { Range: `bytes=${start}-${end}` },
+			// Bypass Chromium's sparse HTTP disk cache, which fails concurrent Range requests
+			// on large archives with net::ERR_CACHE_OPERATION_NOT_SUPPORTED.
+			cache: 'no-store',
 			signal
 		});
 		if (!res.ok && res.status !== 206) {
