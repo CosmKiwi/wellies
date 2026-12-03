@@ -30,7 +30,8 @@
 		type,
 		data,
 		pinned = false,
-		onClose
+		onClose,
+		onDrag
 	}:
 		| {
 				x: number;
@@ -39,6 +40,7 @@
 				data: LeakTooltipData;
 				pinned?: boolean;
 				onClose?: () => void;
+				onDrag?: (dx: number, dy: number) => void;
 		  }
 		| {
 				x: number;
@@ -47,13 +49,45 @@
 				data: PipeTooltipData;
 				pinned?: boolean;
 				onClose?: () => void;
+				onDrag?: (dx: number, dy: number) => void;
 		  } = $props();
 
-	let clampX = $derived(
-		typeof window !== 'undefined' && x + 340 > window.innerWidth ? x - 320 : x + 16
+	let isDragging = $state(false);
+	let lastPointer = { x: 0, y: 0 };
+
+	function handleHeaderPointerDown(e: PointerEvent) {
+		if (!pinned || !onDrag) return;
+		if ((e.target as HTMLElement).closest('button')) return;
+		e.stopPropagation();
+		isDragging = true;
+		lastPointer = { x: e.clientX, y: e.clientY };
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+	}
+
+	function handleHeaderPointerMove(e: PointerEvent) {
+		if (!isDragging || !onDrag) return;
+		e.stopPropagation();
+		const dx = e.clientX - lastPointer.x;
+		const dy = e.clientY - lastPointer.y;
+		lastPointer = { x: e.clientX, y: e.clientY };
+		onDrag(dx, dy);
+	}
+
+	function handleHeaderPointerUp(e: PointerEvent) {
+		if (!isDragging) return;
+		e.stopPropagation();
+		isDragging = false;
+		if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) {
+			(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+		}
+	}
+
+	// For hover tooltips, clamp inside the viewport; for pinned tooltips, follow map pan + user drag directly
+	let posX = $derived(
+		pinned ? x : typeof window !== 'undefined' && x + 340 > window.innerWidth ? x - 320 : x + 16
 	);
-	let clampY = $derived(
-		typeof window !== 'undefined' && y + 280 > window.innerHeight ? y - 260 : y + 16
+	let posY = $derived(
+		pinned ? y : typeof window !== 'undefined' && y + 280 > window.innerHeight ? y - 260 : y + 16
 	);
 </script>
 
@@ -61,7 +95,7 @@
 	class="{pinned
 		? 'pointer-events-auto'
 		: 'pointer-events-none'} absolute top-0 left-0 z-[1000] will-change-transform"
-	style="transform: translate3d({clampX}px, {clampY}px, 0);"
+	style="transform: translate3d({posX}px, {posY}px, 0);"
 >
 	{#if type === 'leak'}
 		{@const leak = data as LeakTooltipData}
@@ -70,7 +104,16 @@
 				? 'border-red-400/70 ring-1 ring-red-400/30'
 				: 'border-red-500/40'} bg-slate-950/95 p-3 font-mono text-xs text-white shadow-2xl backdrop-blur-md"
 		>
-			<div class="mb-1.5 flex items-center justify-between gap-3">
+			<div
+				class="mb-1.5 flex items-center justify-between gap-3 {pinned
+					? 'cursor-grab touch-none select-none active:cursor-grabbing'
+					: ''}"
+				onpointerdown={handleHeaderPointerDown}
+				onpointermove={handleHeaderPointerMove}
+				onpointerup={handleHeaderPointerUp}
+				onpointercancel={handleHeaderPointerUp}
+				role="presentation"
+			>
 				<span class="font-bold tracking-wide text-red-400 uppercase">ACTIVE LEAK</span>
 				<div class="flex items-center gap-1.5">
 					<span class="rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-bold text-red-300">
@@ -107,7 +150,16 @@
 				? 'border-blue-400/70 ring-1 ring-blue-400/30'
 				: 'border-slate-700'} bg-slate-950/95 p-3.5 font-sans text-xs text-white shadow-2xl backdrop-blur-md"
 		>
-			<div class="mb-2 flex items-center justify-between gap-2">
+			<div
+				class="mb-2 flex items-center justify-between gap-2 {pinned
+					? 'cursor-grab touch-none select-none active:cursor-grabbing'
+					: ''}"
+				onpointerdown={handleHeaderPointerDown}
+				onpointermove={handleHeaderPointerMove}
+				onpointerup={handleHeaderPointerUp}
+				onpointercancel={handleHeaderPointerUp}
+				role="presentation"
+			>
 				<span
 					class="rounded border px-2 py-0.5 text-[10px] font-bold tracking-widest uppercase {badgeColor}"
 				>

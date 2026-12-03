@@ -28,9 +28,30 @@
 	} from '$lib/components/MapTooltip.svelte';
 	import { onMount } from 'svelte';
 
+	interface SelectedPipeHighlight {
+		path: [number, number][];
+		sysId: number;
+		matCatId: number;
+		yr: number;
+		hierId: number;
+	}
+
 	type TooltipState =
 		| { key: string; x: number; y: number; type: 'leak'; data: LeakTooltipData }
-		| { key: string; x: number; y: number; type: 'pipe'; data: PipeTooltipData };
+		| {
+				key: string;
+				x: number;
+				y: number;
+				type: 'pipe';
+				data: PipeTooltipData;
+				highlight?: SelectedPipeHighlight;
+		  };
+
+	type PinnedTooltipState = TooltipState & {
+		anchorCoord: [number, number];
+		offsetX: number;
+		offsetY: number;
+	};
 
 	interface TilePickingInfo extends PickingInfo {
 		tile?: { data?: ParsedSbufTile | null };
@@ -108,8 +129,8 @@
 
 	let currentZoom = $state(initialViewState.zoom);
 	let hoverTooltip = $state<TooltipState | null>(null);
-	let pinnedTooltip = $state<TooltipState | null>(null);
-	let activeTooltip = $derived(pinnedTooltip ?? hoverTooltip);
+	let pinnedTooltip = $state<PinnedTooltipState | null>(null);
+	let activeTooltip = $derived<TooltipState | null>(pinnedTooltip ?? hoverTooltip);
 	let isHoveringFeature = $state(false);
 
 	let pickRafId: number | null = null;
@@ -445,6 +466,13 @@
 			const matCatName = taxonomy?.material_category?.[matCatId]?.label || 'Unknown';
 			const matTypeName = taxonomy?.material_type?.[matTypeId]?.label || null;
 
+			const vStart = sbuf.startIndices[idx];
+			const vEnd = idx + 1 < sbuf.featureCount ? sbuf.startIndices[idx + 1] : sbuf.vertexCount;
+			const path: [number, number][] = [];
+			for (let v = vStart; v < vEnd; v++) {
+				path.push([sbuf.coordinates[v * 2], sbuf.coordinates[v * 2 + 1]]);
+			}
+
 			return {
 				key: featureKey,
 				x,
@@ -466,6 +494,13 @@
 					expectedLife,
 					remainingLife,
 					assetId
+				},
+				highlight: {
+					path,
+					sysId,
+					matCatId,
+					yr,
+					hierId
 				}
 			};
 		}
@@ -498,8 +533,52 @@
 			return;
 		}
 
-		pinnedTooltip = picked;
+		// Resolve map-space anchor coordinate so the tooltip pans with the map
+		let anchorCoord: [number, number];
+		if (info.coordinate && info.coordinate.length >= 2) {
+			anchorCoord = [info.coordinate[0], info.coordinate[1]];
+		} else if (map) {
+			const lngLat = map.unproject([info.x, info.y]);
+			anchorCoord = [lngLat.lng, lngLat.lat];
+		} else {
+			anchorCoord = [initialViewState.longitude, initialViewState.latitude];
+		}
+
+		const initialOffsetX =
+			typeof window !== 'undefined' && info.x + 340 > window.innerWidth ? -320 : 16;
+		const initialOffsetY =
+			typeof window !== 'undefined' && info.y + 280 > window.innerHeight ? -260 : 16;
+
+		pinnedTooltip = {
+			...picked,
+			anchorCoord,
+			offsetX: initialOffsetX,
+			offsetY: initialOffsetY,
+			x: info.x + initialOffsetX,
+			y: info.y + initialOffsetY
+		};
 		hoverTooltip = null;
+	}
+
+	function handleTooltipDrag(dx: number, dy: number) {
+		if (!pinnedTooltip) return;
+		pinnedTooltip = {
+			...pinnedTooltip,
+			offsetX: pinnedTooltip.offsetX + dx,
+			offsetY: pinnedTooltip.offsetY + dy,
+			x: pinnedTooltip.x + dx,
+			y: pinnedTooltip.y + dy
+		};
+	}
+
+	function syncPinnedTooltipPosition() {
+		if (!pinnedTooltip || !map) return;
+		const projected = map.project(pinnedTooltip.anchorCoord);
+		pinnedTooltip = {
+			...pinnedTooltip,
+			x: projected.x + pinnedTooltip.offsetX,
+			y: projected.y + pinnedTooltip.offsetY
+		};
 	}
 
 	function onPointerMove(e: MouseEvent) {
@@ -558,6 +637,7 @@
 					bearing: viewState.bearing,
 					pitch: viewState.pitch
 				});
+				syncPinnedTooltipPosition();
 			},
 			layers: []
 		});
@@ -680,6 +760,58 @@
 					}
 				})
 			);
+
+			// Multi-stop neon glow for the selected (pinned) pipe in its active color
+			if (pinnedTooltip?.type === 'pipe' && pinnedTooltip.highlight?.path.length) {
+				const h = pinnedTooltip.highlight;
+				let rgba: [number, number, number, number];
+				if (colorMode === 'material') {
+					rgba = MATERIAL_COLORS[h.matCatId] || [148, 163, 184, 210];
+				} else if (colorMode === 'age') {
+					rgba = getAgeColor(h.yr);
+				} else {
+					rgba = sysColors[h.sysId] || [59, 130, 246, 220];
+				}
+				const [r, g, b] = rgba;
+				const baseWidth = hierMap[h.hierId]?.width ?? 2.2;
+				const glowData = [{ path: h.path }];
+
+				activeLayers.push(
+					new PathLayer<{ path: [number, number][] }>({
+						id: 'selected-pipe-glow-outer',
+						data: glowData,
+						getPath: (d) => d.path,
+						getColor: [r, g, b, 55],
+						getWidth: baseWidth + 14,
+						widthUnits: 'pixels',
+						capRounded: true,
+						jointRounded: true,
+						pickable: false
+					}),
+					new PathLayer<{ path: [number, number][] }>({
+						id: 'selected-pipe-glow-inner',
+						data: glowData,
+						getPath: (d) => d.path,
+						getColor: [r, g, b, 130],
+						getWidth: baseWidth + 7,
+						widthUnits: 'pixels',
+						capRounded: true,
+						jointRounded: true,
+						pickable: false
+					}),
+					new PathLayer<{ path: [number, number][] }>({
+						id: 'selected-pipe-core',
+						data: glowData,
+						getPath: (d) => d.path,
+						getColor: [Math.min(255, r + 95), Math.min(255, g + 95), Math.min(255, b + 95), 255],
+						getWidth: baseWidth + 1.5,
+						widthUnits: 'pixels',
+						capRounded: true,
+						jointRounded: true,
+						pickable: false
+					})
+				);
+			}
 		}
 
 		if (jobStatusData && showLeaks) {
@@ -779,6 +911,7 @@
 				data={activeTooltip.data}
 				pinned={pinnedTooltip !== null}
 				onClose={() => (pinnedTooltip = null)}
+				onDrag={handleTooltipDrag}
 			/>
 		{:else}
 			<MapTooltip
@@ -788,6 +921,7 @@
 				data={activeTooltip.data}
 				pinned={pinnedTooltip !== null}
 				onClose={() => (pinnedTooltip = null)}
+				onDrag={handleTooltipDrag}
 			/>
 		{/if}
 	{/if}
