@@ -58,6 +58,7 @@
 	let tileMeta = $state<TileMetadataContext | null>(null);
 	let taxonomy = $state<TileTaxonomy | null>(null);
 	let cube = $state<SpatialAggregateCube | null>(null);
+	let loadError = $state<string | null>(null);
 
 	// Reactive aggregate query for the map panel (single pass over SAGG cube)
 	let stats = $derived.by(() => {
@@ -103,8 +104,11 @@
 			tileMeta = meta;
 			taxonomy = meta.taxonomy;
 			extractionDate = tileManifest?.manifest_updated ?? null;
+			loadError = null;
 		} catch (err) {
 			console.error('Failed to initialize engine artifacts:', err);
+			loadError =
+				err instanceof Error ? err.message : 'Unable to load spatial infrastructure data.';
 		}
 	});
 </script>
@@ -112,6 +116,22 @@
 <svelte:window onkeydown={(e) => e.key === 'Escape' && (showDisclaimer = false)} />
 
 <div class="relative h-[100dvh] w-full overflow-hidden bg-slate-950 font-sans">
+	{#if loadError}
+		<div
+			role="alert"
+			class="fixed top-4 left-1/2 z-50 flex max-w-md -translate-x-1/2 items-center gap-3 rounded-xl border border-red-500/40 bg-slate-950/95 px-4 py-3 text-xs text-red-200 shadow-2xl backdrop-blur-xl"
+		>
+			<span class="flex-1">{loadError}</span>
+			<button
+				type="button"
+				onclick={() => location.reload()}
+				class="cursor-pointer rounded-lg bg-red-600/80 px-2.5 py-1 font-bold text-white transition-colors hover:bg-red-500"
+			>
+				Retry
+			</button>
+		</div>
+	{/if}
+
 	<!-- FLOATING VIEW SWITCHER & MODAL HUD -->
 	<div class="absolute top-4 right-4 z-40 flex items-center select-none">
 		<div
