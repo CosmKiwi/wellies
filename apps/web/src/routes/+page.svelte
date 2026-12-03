@@ -14,6 +14,7 @@
 		type LegacyManifest,
 		type UtilityBinaryData
 	} from '$lib/data-pipeline';
+	import { loadTileManifest } from '$lib/loaders/manifest';
 	import { fetchAggregateCube, type SpatialAggregateCube } from '$lib/loaders/sagg';
 	import {
 		loadTileMetadata,
@@ -53,6 +54,7 @@
 
 	let jobStatusData = $state<UtilityBinaryData | null>(null);
 	let manifestData = $state<LegacyManifest | null>(null);
+	let extractionDate = $state<string | null>(null);
 	let tileMeta = $state<TileMetadataContext | null>(null);
 	let taxonomy = $state<TileTaxonomy | null>(null);
 	let cube = $state<SpatialAggregateCube | null>(null);
@@ -65,6 +67,8 @@
 				assetCount: 0,
 				totalLengthKm: 0,
 				avgRemainingLife: null,
+				earliestInstallDate: null,
+				latestInstallDate: null,
 				histogram: new Array(numBins).fill(0),
 				minYear: MIN_INSTALL_YEAR,
 				maxYear: MAX_INSTALL_YEAR
@@ -90,13 +94,15 @@
 
 	onMount(async () => {
 		try {
-			const [cubeInstance, meta] = await Promise.all([
+			const [cubeInstance, meta, tileManifest] = await Promise.all([
 				fetchAggregateCube('new_zealand_water_pipes'),
-				loadTileMetadata('new_zealand_water_pipes')
+				loadTileMetadata('new_zealand_water_pipes'),
+				loadTileManifest().catch(() => null)
 			]);
 			cube = cubeInstance;
 			tileMeta = meta;
 			taxonomy = meta.taxonomy;
+			extractionDate = tileManifest?.manifest_updated ?? null;
 		} catch (err) {
 			console.error('Failed to initialize engine artifacts:', err);
 		}
@@ -194,5 +200,5 @@
 	{/if}
 
 	<!-- MODAL COMPONENT -->
-	<DisclaimerModal bind:open={showDisclaimer} {manifestData} />
+	<DisclaimerModal bind:open={showDisclaimer} {manifestData} {cube} {taxonomy} {extractionDate} />
 </div>

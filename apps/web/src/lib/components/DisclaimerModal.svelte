@@ -1,22 +1,95 @@
 <!-- apps/web/src/lib/components/DisclaimerModal.svelte -->
 <script lang="ts">
 	import type { LegacyManifest, LegacyManifestFileInfo } from '$lib/data-pipeline';
+	import type { SpatialAggregateCube } from '$lib/loaders/sagg';
+	import type { TileTaxonomy } from '$lib/loaders/tileMetadata';
 
 	interface Props {
 		open: boolean;
 		manifestData?: LegacyManifest | null;
+		cube?: SpatialAggregateCube | null;
+		taxonomy?: TileTaxonomy | null;
+		extractionDate?: string | null;
 	}
 
-	let { open = $bindable(false), manifestData = null }: Props = $props();
+	let {
+		open = $bindable(false),
+		manifestData = null,
+		cube = null,
+		taxonomy = null,
+		extractionDate = null
+	}: Props = $props();
 
-	let freshnessEntries = $derived.by(() => {
-		if (!manifestData) return [];
-		return Object.entries(manifestData)
-			.filter(([, info]) => Boolean((info as LegacyManifestFileInfo | null)?.latest_file))
-			.map(([key, info]) => ({
-				key,
-				info: info as LegacyManifestFileInfo
-			}));
+	function formatYmd(ymd: number | null, fallbackYear: number | null): string {
+		if (ymd && ymd >= 18000101) {
+			const year = Math.floor(ymd / 10000);
+			const month = Math.floor((ymd % 10000) / 100);
+			const day = ymd % 100;
+			const date = new Date(Date.UTC(year, Math.max(0, month - 1), Math.max(1, day)));
+			if (!Number.isNaN(date.getTime())) {
+				return date.toLocaleDateString(undefined, {
+					year: 'numeric',
+					month: 'short',
+					day: 'numeric',
+					timeZone: 'UTC'
+				});
+			}
+		}
+		if (fallbackYear && fallbackYear > 0) return String(fallbackYear);
+		return 'Unknown';
+	}
+
+	function formatIsoDate(iso: string | null): string {
+		if (!iso) return 'N/A';
+		const date = new Date(iso);
+		if (Number.isNaN(date.getTime())) return iso;
+		return date.toLocaleDateString(undefined, {
+			year: 'numeric',
+			month: 'short',
+			day: 'numeric'
+		});
+	}
+
+	let formattedExtractionDate = $derived(formatIsoDate(extractionDate));
+
+	let networkNames = $derived.by(() => {
+		if (!taxonomy?.network_id) return [];
+		return Object.values(taxonomy.network_id)
+			.map((n) => n.label)
+			.sort((a, b) => a.localeCompare(b));
+	});
+
+	let networkFreshnessRows = $derived.by(() => {
+		if (!cube) return [];
+		return cube
+			.getNetworkSystemFreshness()
+			.map((row) => {
+				const networkLabel =
+					taxonomy?.network_id?.[row.networkId]?.label ?? `Network #${row.networkId}`;
+				const systemLabel =
+					taxonomy?.system_type?.[row.systemType]?.label ??
+					(row.systemType === 1
+						? 'Potable'
+						: row.systemType === 2
+							? 'Stormwater'
+							: row.systemType === 3
+								? 'Wastewater'
+								: `System #${row.systemType}`);
+				return {
+					key: `${row.networkId}-${row.systemType}`,
+					networkLabel,
+					systemType: row.systemType,
+					systemLabel,
+					latestInstall: formatYmd(row.latestInstallDate, row.latestInstallYear),
+					extracted: formattedExtractionDate
+				};
+			})
+			.sort((a, b) => a.networkLabel.localeCompare(b.networkLabel) || a.systemType - b.systemType);
+	});
+
+	let jobStatusInfo = $derived.by(() => {
+		const info = manifestData?.['job_status'] as LegacyManifestFileInfo | undefined;
+		return info?.latest_file ? info : null;
 	});
 </script>
 
@@ -29,7 +102,7 @@
 		role="presentation"
 	>
 		<div
-			class="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl"
+			class="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl"
 		>
 			<div class="p-8 pb-4">
 				<h2 class="text-3xl font-black tracking-tighter text-blue-500 uppercase italic">
@@ -70,9 +143,13 @@
 						</h3>
 						<ul class="space-y-3 text-sm text-slate-400">
 							<li>
-								<strong class="text-slate-300">Municipal Data Sources:</strong> Open GIS data published
-								by Auckland Council/Watercare, Christchurch City Council, Dunedin City Council, Hamilton
-								City Council, Tauranga City Council, Timaru District Council, and Wellington Water.
+								<strong class="text-slate-300">Municipal Data Sources:</strong> Open GIS data
+								published by
+								{#if networkNames.length > 0}
+									{networkNames.join(', ')} ({networkNames.length} NZ networks).
+								{:else}
+									participating New Zealand municipal councils and water authorities.
+								{/if}
 							</li>
 							<li>
 								<strong class="text-slate-300">Basemaps:</strong> ©
@@ -93,32 +170,83 @@
 						</ul>
 					</div>
 
-					<div class="space-y-4 border-t border-slate-800 pt-4">
-						<h3 class="text-xs font-bold tracking-widest text-slate-500 uppercase">
-							Source Freshness
-						</h3>
-						<div class="grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] text-slate-400">
-							{#if manifestData}
-								{#each freshnessEntries as { key, info: fileInfo } (key)}
-									<div class="truncate capitalize">
-										<span class="text-slate-300">{key.replace(/_/g, ' ')}:</span>
-									</div>
-									<div class="text-right font-mono text-blue-400">
-										{fileInfo.timestamp
-											? new Date(fileInfo.timestamp).toLocaleString(undefined, {
-													year: 'numeric',
-													month: 'short',
-													day: 'numeric',
-													hour: 'numeric',
-													minute: '2-digit'
-												})
-											: 'Synced'}
-									</div>
-								{/each}
-							{:else}
-								<div class="col-span-2 animate-pulse text-slate-500">Checking sync status...</div>
+					<div class="space-y-3 border-t border-slate-800 pt-4">
+						<div class="flex items-center justify-between gap-2">
+							<h3 class="text-xs font-bold tracking-widest text-slate-500 uppercase">
+								Source Freshness
+							</h3>
+							{#if extractionDate}
+								<span class="font-mono text-[10px] text-slate-400">
+									Extracted: <span class="text-blue-400">{formattedExtractionDate}</span>
+								</span>
 							{/if}
 						</div>
+
+						{#if networkFreshnessRows.length > 0}
+							<div
+								class="max-h-60 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/60"
+							>
+								<table class="w-full text-left text-[11px]">
+									<thead
+										class="sticky top-0 border-b border-slate-800 bg-slate-950/95 text-[9px] tracking-widest text-slate-500 uppercase backdrop-blur-sm"
+									>
+										<tr>
+											<th class="px-3 py-2 font-bold">Network</th>
+											<th class="px-2 py-2 font-bold">System</th>
+											<th class="px-2 py-2 text-right font-bold">Latest Install</th>
+											<th class="px-3 py-2 text-right font-bold">Extracted</th>
+										</tr>
+									</thead>
+									<tbody class="divide-y divide-slate-800/50 font-mono">
+										{#each networkFreshnessRows as row (row.key)}
+											{@const sysColor =
+												row.systemType === 1
+													? 'text-blue-400'
+													: row.systemType === 2
+														? 'text-purple-400'
+														: 'text-orange-400'}
+											<tr class="hover:bg-slate-900/60">
+												<td class="px-3 py-1.5 font-sans font-medium text-slate-200">
+													{row.networkLabel}
+												</td>
+												<td class="px-2 py-1.5 font-sans font-semibold {sysColor}">
+													{row.systemLabel}
+												</td>
+												<td class="px-2 py-1.5 text-right text-slate-300">
+													{row.latestInstall}
+												</td>
+												<td class="px-3 py-1.5 text-right text-slate-500">
+													{row.extracted}
+												</td>
+											</tr>
+										{/each}
+									</tbody>
+								</table>
+							</div>
+						{:else}
+							<div class="animate-pulse text-[11px] text-slate-500">
+								Loading freshness metrics...
+							</div>
+						{/if}
+
+						{#if jobStatusInfo}
+							<div
+								class="flex items-center justify-between rounded-lg border border-slate-800/80 bg-slate-950/40 px-3 py-2 text-[11px] text-slate-400"
+							>
+								<span class="text-slate-300">Active Leaks (Job Status):</span>
+								<span class="font-mono text-blue-400">
+									{jobStatusInfo.timestamp
+										? new Date(jobStatusInfo.timestamp).toLocaleString(undefined, {
+												year: 'numeric',
+												month: 'short',
+												day: 'numeric',
+												hour: 'numeric',
+												minute: '2-digit'
+											})
+										: 'Synced'}
+								</span>
+							</div>
+						{/if}
 					</div>
 
 					<div class="space-y-4 border-t border-slate-800 pt-4">
@@ -128,7 +256,9 @@
 						<div class="grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] text-slate-400">
 							<div><span class="text-slate-300">Visuals:</span> WebGL & MapLibre</div>
 							<div><span class="text-slate-300">Pipeline:</span> Kea (Polars & Bun)</div>
-							<div><span class="text-slate-300">Tile Format:</span> .sbuf & .sidx</div>
+							<div>
+								<span class="text-slate-300">Tile Format:</span> .sbufpack / .sbuf v3 & .sidx
+							</div>
 							<div><span class="text-slate-300">Interface:</span> Svelte 5</div>
 						</div>
 					</div>

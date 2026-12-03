@@ -20,6 +20,8 @@
 			totalLengthKm: 0,
 			histogram: [],
 			avgRemainingLife: null,
+			earliestInstallDate: null,
+			latestInstallDate: null,
 			minYear: MIN_INSTALL_YEAR,
 			maxYear: MAX_INSTALL_YEAR
 		},

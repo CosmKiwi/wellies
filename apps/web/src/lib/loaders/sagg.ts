@@ -26,9 +26,19 @@ export interface SaggQueryResult {
 	assetCount: number;
 	totalLengthKm: number;
 	avgRemainingLife: number | null;
+	earliestInstallDate: number | null;
+	latestInstallDate: number | null;
 	histogram: number[]; // Binned array aligned from minYear to maxYear
 	minYear: number;
 	maxYear: number;
+}
+
+export interface NetworkSystemFreshness {
+	networkId: number;
+	systemType: number;
+	assetCount: number;
+	latestInstallDate: number | null; // YYYYMMDD
+	latestInstallYear: number | null;
 }
 
 export class SpatialAggregateCube {
@@ -52,7 +62,7 @@ export class SpatialAggregateCube {
 		this.stride = this.view.getUint16(6, true) || meta?.stride || 18;
 		this.rowCount = this.view.getUint32(8, true) || meta?.rowCount || 0;
 
-		// Default layout matching your 18-byte cube
+		// Default layout matching 26-byte cube (with graceful support for older 18-byte cubes)
 		this.offsets = {
 			network_id: meta?.layout?.network_id?.offset ?? 0,
 			system_type: meta?.layout?.system_type?.offset ?? 1,
@@ -61,8 +71,68 @@ export class SpatialAggregateCube {
 			install_year: meta?.layout?.install_year?.offset ?? 4,
 			asset_count: meta?.layout?.asset_count?.offset ?? 6,
 			asset_length_m: meta?.layout?.asset_length_m?.offset ?? 10,
-			expected_life: meta?.layout?.expected_life?.offset ?? 14
+			expected_life: meta?.layout?.expected_life?.offset ?? 14,
+			earliest_install_date: meta?.layout?.earliest_install_date?.offset ?? 18,
+			latest_install_date: meta?.layout?.latest_install_date?.offset ?? 22
 		};
+	}
+
+	private get hasInstallDates(): boolean {
+		return this.stride >= this.offsets.latest_install_date + 4;
+	}
+
+	public getNetworkSystemFreshness(): NetworkSystemFreshness[] {
+		const headerOffset = 16;
+		const stride = this.stride;
+		const rowCount = this.rowCount;
+		const view = this.view;
+		const hasDates = this.hasInstallDates;
+
+		const now = new Date();
+		const maxValidYmd = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+		const maxValidYear = now.getFullYear();
+
+		const buckets = new Map<number, NetworkSystemFreshness>();
+
+		for (let r = 0; r < rowCount; r++) {
+			const base = headerOffset + r * stride;
+			const networkId = view.getUint8(base + this.offsets.network_id);
+			const systemType = view.getUint8(base + this.offsets.system_type);
+			const yr = view.getUint16(base + this.offsets.install_year, true);
+			const count = view.getUint32(base + this.offsets.asset_count, true);
+			const latestDate = hasDates
+				? view.getUint32(base + this.offsets.latest_install_date, true)
+				: 0;
+
+			const key = (networkId << 8) | systemType;
+			let entry = buckets.get(key);
+			if (!entry) {
+				entry = {
+					networkId,
+					systemType,
+					assetCount: 0,
+					latestInstallDate: null,
+					latestInstallYear: null
+				};
+				buckets.set(key, entry);
+			}
+
+			entry.assetCount += count;
+
+			if (yr > 0 && yr <= maxValidYear) {
+				if (entry.latestInstallYear === null || yr > entry.latestInstallYear) {
+					entry.latestInstallYear = yr;
+				}
+			}
+
+			if (latestDate >= 18000101 && latestDate <= maxValidYmd) {
+				if (entry.latestInstallDate === null || latestDate > entry.latestInstallDate) {
+					entry.latestInstallDate = latestDate;
+				}
+			}
+		}
+
+		return Array.from(buckets.values());
 	}
 
 	public query(
@@ -83,6 +153,12 @@ export class SpatialAggregateCube {
 		let totalLengthM = 0;
 		let totalRemainingLifeYears = 0;
 		let validLifeCount = 0;
+		let earliestInstallDate: number | null = null;
+		let latestInstallDate: number | null = null;
+
+		const hasDates = this.hasInstallDates;
+		const now = new Date();
+		const maxValidYmd = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
 
 		const yrMin = query.yearRange ? query.yearRange[0] : minYear;
 		const yrMax = query.yearRange ? query.yearRange[1] : maxYear;
@@ -148,6 +224,21 @@ export class SpatialAggregateCube {
 				totalRemainingLifeYears += remaining;
 				validLifeCount += count;
 			}
+
+			if (hasDates) {
+				const earliest = view.getUint32(base + this.offsets.earliest_install_date, true);
+				const latest = view.getUint32(base + this.offsets.latest_install_date, true);
+				if (earliest >= 18000101 && earliest <= maxValidYmd) {
+					if (earliestInstallDate === null || earliest < earliestInstallDate) {
+						earliestInstallDate = earliest;
+					}
+				}
+				if (latest >= 18000101 && latest <= maxValidYmd) {
+					if (latestInstallDate === null || latest > latestInstallDate) {
+						latestInstallDate = latest;
+					}
+				}
+			}
 		}
 
 		return {
@@ -155,6 +246,8 @@ export class SpatialAggregateCube {
 			totalLengthKm: Number((totalLengthM / 1000).toFixed(1)),
 			avgRemainingLife:
 				validLifeCount > 0 ? Number((totalRemainingLifeYears / validLifeCount).toFixed(1)) : null,
+			earliestInstallDate,
+			latestInstallDate,
 			histogram,
 			minYear,
 			maxYear
