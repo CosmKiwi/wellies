@@ -22,6 +22,8 @@
 		type TileTaxonomy
 	} from '$lib/loaders/tileMetadata';
 	import { loadSpatialGridIndex, type SpatialGridIndex } from '$lib/loaders/spatialGrid';
+	import type { ResolvedAddress } from '@cosmkiwi/nz-address-svelte';
+	import { Search, MapPin, X } from '@lucide/svelte';
 	import MapTooltip, {
 		type LeakTooltipData,
 		type PipeTooltipData
@@ -91,7 +93,11 @@
 		showLeaks = true,
 		colorMode = 'default',
 		taxonomy = null,
-		jobStatusData = null
+		jobStatusData = null,
+		selectedAddress = null,
+		isLocating = $bindable(false),
+		onOpenSearch,
+		onClearAddress
 	}: {
 		selectedNetworks?: Set<number>;
 		activeSystems?: Set<number>;
@@ -103,6 +109,10 @@
 		colorMode?: string;
 		taxonomy?: TileTaxonomy | null;
 		jobStatusData?: UtilityBinaryData | null;
+		selectedAddress?: ResolvedAddress | null;
+		isLocating?: boolean;
+		onOpenSearch?: () => void;
+		onClearAddress?: () => void;
 	} = $props();
 
 	let canvas: HTMLCanvasElement;
@@ -114,7 +124,8 @@
 	let tileMeta = $state<TileMetadataContext | null>(null);
 	let gridIndex = $state<SpatialGridIndex | null>(null);
 	let packClient = $state<SbufPackClient | null>(null);
-	let isLocating = $state(false);
+	let locationError = $state<string | null>(null);
+	let locationErrorTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const tileCache = new WeakMap<ParsedSbufTile, TileAttributeCache>();
 	const layerTileMap: Record<string, ParsedSbufTile> = {};
@@ -127,7 +138,7 @@
 		bearing: 0
 	};
 
-	let currentZoom = $state(initialViewState.zoom);
+	let activeZoom = $state(Math.floor(initialViewState.zoom));
 	let hoverTooltip = $state<TooltipState | null>(null);
 	let pinnedTooltip = $state<PinnedTooltipState | null>(null);
 	let activeTooltip = $derived<TooltipState | null>(pinnedTooltip ?? hoverTooltip);
@@ -374,9 +385,41 @@
 		return cache;
 	}
 
-	function zoomToLocation() {
-		if (!navigator.geolocation) return alert('Geolocation not supported');
+	// Fly smoothly to newly selected NZ address
+	$effect(() => {
+		const addr = selectedAddress;
+		if (!addr || !deck) return;
+		pinnedTooltip = null;
+		hoverTooltip = null;
+		deck.setProps({
+			initialViewState: {
+				longitude: addr.lon,
+				latitude: addr.lat,
+				zoom: 17,
+				pitch: 0,
+				bearing: 0,
+				transitionDuration: 1200,
+				transitionInterpolator: new FlyToInterpolator()
+			}
+		});
+	});
+
+	function showLocationError(message: string) {
+		locationError = message;
+		if (locationErrorTimer) clearTimeout(locationErrorTimer);
+		locationErrorTimer = setTimeout(() => {
+			locationError = null;
+			locationErrorTimer = null;
+		}, 5000);
+	}
+
+	export function zoomToLocation() {
+		if (!navigator.geolocation) {
+			showLocationError('Geolocation is not supported in this browser.');
+			return;
+		}
 		isLocating = true;
+		locationError = null;
 
 		navigator.geolocation.getCurrentPosition(
 			(pos) => {
@@ -387,7 +430,7 @@
 							longitude: pos.coords.longitude,
 							latitude: pos.coords.latitude,
 							zoom: 17,
-							transitionDuration: 2000,
+							transitionDuration: 1200,
 							transitionInterpolator: new FlyToInterpolator()
 						}
 					});
@@ -396,8 +439,15 @@
 			(err) => {
 				isLocating = false;
 				console.error('Location error:', err);
+				if (err.code === 1) {
+					showLocationError('Location permission denied.');
+				} else if (err.code === 3) {
+					showLocationError('Location request timed out. Check OS/network location settings.');
+				} else {
+					showLocationError('Unable to determine your location.');
+				}
 			},
-			{ enableHighAccuracy: true }
+			{ enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
 		);
 	}
 
@@ -624,12 +674,18 @@
 			canvas,
 			initialViewState,
 			controller: true,
+			touchAction: 'none',
 			pickingRadius: 6,
 			getCursor: ({ isDragging, isHovering }) =>
 				isDragging ? 'grabbing' : isHovering || isHoveringFeature ? 'pointer' : 'grab',
 			onClick: handleDeckClick,
-			onViewStateChange: ({ viewState }) => {
-				currentZoom = viewState.zoom;
+			onViewStateChange: ({ viewState, interactionState }) => {
+				if (!interactionState?.inTransition) {
+					const nextZoom = Math.floor(viewState.zoom);
+					if (nextZoom !== activeZoom) {
+						activeZoom = nextZoom;
+					}
+				}
 				hoverTooltip = null;
 				map?.jumpTo({
 					center: [viewState.longitude, viewState.latitude],
@@ -638,6 +694,14 @@
 					pitch: viewState.pitch
 				});
 				syncPinnedTooltipPosition();
+			},
+			onInteractionStateChange: (interactionState) => {
+				if (!interactionState.inTransition && map) {
+					const nextZoom = Math.floor(map.getZoom());
+					if (nextZoom !== activeZoom) {
+						activeZoom = nextZoom;
+					}
+				}
 			},
 			layers: []
 		});
@@ -662,7 +726,7 @@
 		if (!deck) return;
 
 		const activeLayers: Layer[] = [];
-		const activeZoom = Math.floor(currentZoom);
+		const currentActiveZoom = activeZoom;
 
 		if (tileMeta && gridIndex && packClient) {
 			const meta = tileMeta;
@@ -679,7 +743,7 @@
 
 			const colorKey = `${colorMode}|${JSON.stringify(sysColors)}`;
 			const hierKey = JSON.stringify(hierMap);
-			const filterKey = `${activeZoom}|${netKey}|${sysKey}|${hierSelKey}|${matKey}|${showUnknown}|${hierKey}`;
+			const filterKey = `${currentActiveZoom}|${netKey}|${sysKey}|${hierSelKey}|${matKey}|${showUnknown}|${hierKey}`;
 			const unknownMidYear = (yearRange[0] + yearRange[1]) / 2;
 
 			const hasSelectedPipe = Boolean(
@@ -693,6 +757,7 @@
 					minZoom: pack.minZoom,
 					maxZoom: pack.maxZoom,
 					tileSize: 512,
+					debounceTime: 80,
 					opacity: pipeLayerOpacity,
 					refinementStrategy: 'best-available',
 					pickable: true,
@@ -709,7 +774,7 @@
 						if (!data) return null;
 
 						const attrs = buildOrUpdateTileAttributes(data, {
-							activeZoom,
+							activeZoom: currentActiveZoom,
 							colorMode,
 							colorKey,
 							hierKey,
@@ -892,6 +957,38 @@
 			);
 		}
 
+		if (selectedAddress) {
+			const pinData = [
+				{ position: [selectedAddress.lon, selectedAddress.lat] as [number, number] }
+			];
+			activeLayers.push(
+				new ScatterplotLayer<{ position: [number, number] }>({
+					id: 'selected-address-halo',
+					data: pinData,
+					getPosition: (d) => d.position,
+					radiusUnits: 'pixels',
+					getRadius: 16,
+					getFillColor: [59, 130, 246, 65],
+					stroked: true,
+					getLineColor: [96, 165, 250, 180],
+					lineWidthMinPixels: 1.5,
+					pickable: false
+				}),
+				new ScatterplotLayer<{ position: [number, number] }>({
+					id: 'selected-address-pin',
+					data: pinData,
+					getPosition: (d) => d.position,
+					radiusUnits: 'pixels',
+					getRadius: 6,
+					getFillColor: [56, 189, 248, 255],
+					stroked: true,
+					getLineColor: [255, 255, 255, 255],
+					lineWidthMinPixels: 2,
+					pickable: false
+				})
+			);
+		}
+
 		deck.setProps({ layers: activeLayers });
 	});
 </script>
@@ -912,7 +1009,7 @@
 		bind:this={canvas}
 		onmousemove={onPointerMove}
 		onmouseleave={onPointerLeave}
-		class="absolute inset-0 h-full w-full focus:outline-none"
+		class="absolute inset-0 h-full w-full touch-none focus:outline-none"
 		style="cursor: {isHoveringFeature ? 'pointer' : ''};"
 	></canvas>
 
@@ -940,26 +1037,74 @@
 		{/if}
 	{/if}
 
-	<button
-		onclick={zoomToLocation}
-		class="absolute right-6 bottom-12 z-20 cursor-pointer rounded-full border border-slate-800 bg-slate-900/80 p-4 text-blue-400 shadow-2xl backdrop-blur-xl transition-all hover:text-white active:scale-95 sm:bottom-12 {isLocating
-			? 'animate-pulse text-blue-500'
-			: ''}"
-		aria-label="Zoom to current location"
-	>
-		<svg
-			xmlns="http://www.w3.org/2000/svg"
-			width="24"
-			height="24"
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			stroke-width="2.5"
-			stroke-linecap="round"
-			stroke-linejoin="round"
+	{#if locationError}
+		<div
+			role="alert"
+			class="absolute right-6 bottom-28 z-20 flex max-w-xs items-center gap-2 rounded-xl border border-amber-500/40 bg-slate-950/95 px-3.5 py-2 text-xs text-amber-200 shadow-2xl backdrop-blur-xl"
 		>
-			<circle cx="12" cy="12" r="3" />
-			<path d="M20 12h2M2 12h2M12 2v2M12 20v2" />
-		</svg>
-	</button>
+			<span class="flex-1">{locationError}</span>
+			<button
+				type="button"
+				onclick={() => (locationError = null)}
+				aria-label="Dismiss location error"
+				class="cursor-pointer rounded p-0.5 text-amber-300/70 transition-colors hover:bg-slate-800 hover:text-white"
+			>
+				<X class="h-3.5 w-3.5" />
+			</button>
+		</div>
+	{/if}
+
+	{#if selectedAddress}
+		<div
+			class="absolute bottom-28 left-1/2 z-20 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-blue-500/40 bg-slate-950/90 px-3.5 py-1.5 text-xs text-slate-200 shadow-2xl backdrop-blur-xl sm:bottom-6"
+		>
+			<MapPin class="h-3.5 w-3.5 shrink-0 text-sky-400" />
+			<span class="truncate font-medium">{selectedAddress.fullAddress}</span>
+			<button
+				type="button"
+				onclick={() => onClearAddress?.()}
+				aria-label="Clear address marker"
+				class="cursor-pointer rounded-full p-0.5 text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+			>
+				<X class="h-3.5 w-3.5" />
+			</button>
+		</div>
+	{/if}
+
+	<div class="absolute right-6 bottom-12 z-20 hidden items-center gap-3 sm:flex">
+		<button
+			type="button"
+			onclick={() => onOpenSearch?.()}
+			class="cursor-pointer rounded-full border border-slate-800 bg-slate-900/80 p-4 text-blue-400 shadow-2xl backdrop-blur-xl transition-all hover:text-white active:scale-95"
+			aria-label="Search NZ address"
+			title="Search NZ address (Ctrl+K)"
+		>
+			<Search class="h-6 w-6" />
+		</button>
+
+		<button
+			type="button"
+			onclick={zoomToLocation}
+			class="cursor-pointer rounded-full border border-slate-800 bg-slate-900/80 p-4 text-blue-400 shadow-2xl backdrop-blur-xl transition-all hover:text-white active:scale-95 {isLocating
+				? 'animate-pulse text-blue-500'
+				: ''}"
+			aria-label="Zoom to current location"
+			title="Zoom to current location"
+		>
+			<svg
+				xmlns="http://www.w3.org/2000/svg"
+				width="24"
+				height="24"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2.5"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+			>
+				<circle cx="12" cy="12" r="3" />
+				<path d="M20 12h2M2 12h2M12 2v2M12 20v2" />
+			</svg>
+		</button>
+	</div>
 </div>

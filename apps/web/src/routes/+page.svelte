@@ -6,6 +6,8 @@
 	import ControlPanel from '$lib/components/ControlPanel.svelte';
 	import AnalyticsView from '$lib/components/analytics/AnalyticsView.svelte';
 	import DisclaimerModal from '$lib/components/DisclaimerModal.svelte';
+	import AddressSearchModal from '$lib/components/AddressSearchModal.svelte';
+	import type { ResolvedAddress } from '@cosmkiwi/nz-address-svelte';
 	import { Map as MapIcon, BarChart3, Info } from '@lucide/svelte';
 	import { MAX_INSTALL_YEAR, MIN_INSTALL_YEAR } from '$lib/constants';
 	import {
@@ -35,6 +37,10 @@
 	let showLeaks = $state(true);
 	let colorMode = $state('default');
 	let showDisclaimer = $state(false);
+	let showAddressSearch = $state(false);
+	let selectedAddress = $state<ResolvedAddress | null>(null);
+	let isLocating = $state(false);
+	let mapRef = $state<Map | null>(null);
 
 	// Throttled install range dedicated to <Map>
 	let mapYearRange = $state<[number, number]>([MIN_INSTALL_YEAR, MAX_INSTALL_YEAR]);
@@ -113,7 +119,19 @@
 	});
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && (showDisclaimer = false)} />
+<svelte:window
+	onkeydown={(e) => {
+		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+			e.preventDefault();
+			showAddressSearch = !showAddressSearch;
+			return;
+		}
+		if (e.key === 'Escape') {
+			showAddressSearch = false;
+			showDisclaimer = false;
+		}
+	}}
+/>
 
 <div class="relative h-[100dvh] w-full overflow-hidden bg-slate-950 font-sans">
 	{#if loadError}
@@ -144,10 +162,10 @@
 					? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
 					: 'text-slate-400 hover:text-slate-200'}"
 				onclick={() => (currentView = 'map')}
-				title="Maps"
+				title="Map"
 			>
 				<MapIcon class="h-4 w-4 shrink-0" />
-				<span class="hidden sm:inline">Maps</span>
+				<span class="hidden sm:inline">Map</span>
 			</button>
 
 			<button
@@ -193,12 +211,16 @@
 			{taxonomy}
 			{tileMeta}
 			bind:showDisclaimer
+			{isLocating}
+			onOpenSearch={() => (showAddressSearch = true)}
+			onLocate={() => mapRef?.zoomToLocation()}
 		/>
 	{/if}
 
 	<!-- MAP VIEWPORT: stays mounted for WebGL -->
 	<div class="absolute inset-0 z-0 {currentView === 'map' ? 'block' : 'hidden'}">
 		<Map
+			bind:this={mapRef}
 			{selectedNetworks}
 			{activeSystems}
 			{selectedHierarchies}
@@ -209,6 +231,10 @@
 			{colorMode}
 			{taxonomy}
 			{jobStatusData}
+			{selectedAddress}
+			bind:isLocating
+			onOpenSearch={() => (showAddressSearch = true)}
+			onClearAddress={() => (selectedAddress = null)}
 		/>
 	</div>
 
@@ -219,6 +245,13 @@
 		</div>
 	{/if}
 
-	<!-- MODAL COMPONENT -->
+	<!-- MODALS (top-level z-[100] above ControlPanel & HUD) -->
+	<AddressSearchModal
+		bind:open={showAddressSearch}
+		onSelect={(address) => {
+			currentView = 'map';
+			selectedAddress = address;
+		}}
+	/>
 	<DisclaimerModal bind:open={showDisclaimer} {manifestData} {cube} {taxonomy} {extractionDate} />
 </div>

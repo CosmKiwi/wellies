@@ -152,6 +152,22 @@
 								{/if}
 							</li>
 							<li>
+								<strong class="text-slate-300">Address Search:</strong> Contains data sourced from
+								<a
+									href="https://data.linz.govt.nz/layer/123113-nz-addresses/"
+									target="_blank"
+									rel="noreferrer"
+									class="text-blue-400 hover:underline">Land Information New Zealand (LINZ)</a
+								>
+								(NZ Addresses, CC BY 4.0), powered by
+								<a
+									href="https://github.com/CosmKiwi/nz-address"
+									target="_blank"
+									rel="noreferrer"
+									class="text-blue-400 hover:underline">@cosmkiwi/nz-address</a
+								>.
+							</li>
+							<li>
 								<strong class="text-slate-300">Basemaps:</strong> ©
 								<a
 									href="https://www.openstreetmap.org/copyright"

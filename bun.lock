@@ -12,6 +12,7 @@
       "name": "web",
       "version": "0.0.1",
       "dependencies": {
+        "@cosmkiwi/nz-address-svelte": "^0.1.4",
         "@deck.gl/core": "^9.4.2",
         "@deck.gl/extensions": "^9.4.2",
         "@deck.gl/geo-layers": "^9.4.2",
@@ -85,6 +86,10 @@
     "@cloudflare/workerd-windows-64": ["@cloudflare/workerd-windows-64@1.20261129.1", "", { "os": "win32", "cpu": "x64" }, "sha512-Wzli8yhmD7Hj16hCDrwBTfF5L0xt2B/yr09UJFRYs32IVx0gmOYd8d9EhHQ9S4DODAQBKUnMWdZipdqZWK/k0g=="],
 
     "@cloudflare/workers-utils": ["@cloudflare/workers-utils@0.60.0", "", { "dependencies": { "@cspotcode/source-map-support": "0.8.1", "chalk": "5.3.0", "dotenv": "16.3.1", "undici": "7.30.2" }, "peerDependencies": { "vitest": "^4.1.0 || ^5.0.0" }, "optionalPeers": ["vitest"] }, "sha512-E7AmXbkvFNjFiqc/6JctU/Y8pacsAEnc/AzMMWrJfYJz61SGgzp9Q0sk06KGJFrWxifIL5afA0hRnN+1RSNB0Q=="],
+
+    "@cosmkiwi/nz-address": ["@cosmkiwi/nz-address@0.1.4", "", {}, "sha512-iWZJXW8aq3xJqiUAaUC28xQn7A37XxmwM8xlkYQ+Kc9UPzb6wDJxJzvesPQWjGbbOyJsoYP29mywwvku16VOig=="],
+
+    "@cosmkiwi/nz-address-svelte": ["@cosmkiwi/nz-address-svelte@0.1.4", "", { "dependencies": { "@cosmkiwi/nz-address": "^0.1.4" }, "peerDependencies": { "svelte": "^5.0.0" } }, "sha512-HWwQgQzCLKmcG2FlGh8Lo2XqEbg6vQnwnHGpd7swhsEgk2j1ijnOS9BUf/7TRs6m5QsVVcleLBlEgDQE2tW/gA=="],
 
     "@cspotcode/source-map-support": ["@cspotcode/source-map-support@0.8.1", "", { "dependencies": { "@jridgewell/trace-mapping": "0.3.9" } }, "sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw=="],
 

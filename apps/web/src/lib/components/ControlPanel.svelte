@@ -1,6 +1,7 @@
 <!-- apps/web/src/lib/components/ControlPanel.svelte -->
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
+	import { Search, LocateFixed } from '@lucide/svelte';
 	import { MAX_INSTALL_YEAR, MIN_INSTALL_YEAR } from '$lib/constants';
 	import type { SaggQueryResult } from '$lib/loaders/sagg';
 	import type { TileMetadataContext, TileTaxonomy } from '$lib/loaders/tileMetadata';
@@ -27,7 +28,10 @@
 		},
 		taxonomy = null,
 		tileMeta = null,
-		showDisclaimer = $bindable(false)
+		showDisclaimer = $bindable(false),
+		isLocating = false,
+		onOpenSearch,
+		onLocate
 	}: {
 		selectedNetworks: SvelteSet<number>;
 		activeSystems: SvelteSet<number>;
@@ -41,6 +45,9 @@
 		taxonomy: TileTaxonomy | null;
 		tileMeta?: TileMetadataContext | null;
 		showDisclaimer: boolean;
+		isLocating?: boolean;
+		onOpenSearch?: () => void;
+		onLocate?: () => void;
 	} = $props();
 
 	let isPanelOpen = $state(true);
@@ -221,28 +228,49 @@
 				Wellies
 			</h1>
 		</div>
-		<button
-			onclick={() => (isPanelOpen = !isPanelOpen)}
-			aria-label="Toggle Panel"
-			class="p-1 text-slate-400 sm:hidden"
-		>
-			<svg
-				xmlns="http://www.w3.org/2000/svg"
-				width="24"
-				height="24"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2.5"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-				style="transform: {isPanelOpen
-					? 'rotate(180deg)'
-					: 'rotate(0deg)'}; transition: transform 0.3s;"
+		<div class="flex items-center gap-1.5 sm:hidden">
+			<button
+				type="button"
+				onclick={() => onOpenSearch?.()}
+				aria-label="Search NZ address"
+				class="cursor-pointer rounded-lg border border-slate-800 bg-slate-900/90 p-2 text-blue-400 transition-colors active:scale-95 active:text-white"
 			>
-				<path d="m18 15-6-6-6 6" />
-			</svg>
-		</button>
+				<Search class="h-4 w-4" />
+			</button>
+			<button
+				type="button"
+				onclick={() => onLocate?.()}
+				aria-label="Zoom to current location"
+				class="cursor-pointer rounded-lg border border-slate-800 bg-slate-900/90 p-2 text-blue-400 transition-colors active:scale-95 active:text-white {isLocating
+					? 'animate-pulse text-blue-500'
+					: ''}"
+			>
+				<LocateFixed class="h-4 w-4" />
+			</button>
+			<button
+				type="button"
+				onclick={() => (isPanelOpen = !isPanelOpen)}
+				aria-label="Toggle Panel"
+				class="p-1 text-slate-400"
+			>
+				<svg
+					xmlns="http://www.w3.org/2000/svg"
+					width="24"
+					height="24"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2.5"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					style="transform: {isPanelOpen
+						? 'rotate(180deg)'
+						: 'rotate(0deg)'}; transition: transform 0.3s;"
+				>
+					<path d="m18 15-6-6-6 6" />
+				</svg>
+			</button>
+		</div>
 	</div>
 
 	<div class="hide-scroll flex-1 overflow-y-auto {isPanelOpen ? 'block' : 'max-sm:hidden'} pr-1">
