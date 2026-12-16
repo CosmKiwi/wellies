@@ -1,6 +1,6 @@
 # Wellies Architecture
 
-**Wellies** is a client-side geospatial web platform for exploring and benchmarking New Zealand municipal 3-waters infrastructure (Potable, Stormwater, and Wastewater) across 15+ council networks. It pairs a zero-copy binary spatial tile & OLAP pipeline (compiled by the companion **Kea** ETL tool) with a Svelte 5 + Deck.gl 9 + MapLibre GL frontend and a Cloudflare Worker R2 edge proxy.
+**Wellies** is a client-side geospatial web platform for exploring and benchmarking New Zealand municipal 3-waters infrastructure (Potable, Stormwater, and Wastewater) across 15 council networks. It pairs a zero-copy binary spatial tile & OLAP pipeline (compiled by the companion **Kea** ETL tool) with a Svelte 5 + Deck.gl 9 + MapLibre GL frontend and a Cloudflare Worker R2 edge proxy.
 
 ---
 
@@ -86,7 +86,7 @@ All vector tiles for a dataset are packed into a single uncompressed archive (`t
 * **Directory (`tileCount × 20` bytes):** Sorted ascending by 64-bit `tileKey = (BigInt(z & 0xff) << 56n) | morton2D56(x, y)`, followed by `uint64LE byteOffset` and `uint32LE byteLength`.
 * **Runtime Fetching:**
   1. `init()` makes two HTTP `Range` requests (bytes `0-31` for the header, then `dirOffset..dirOffset+dirLength-1` for the directory) and caches the directory in memory.
-  2. `getTile(z, x, y)` binary-searches the directory in $O(\log N)$, fetches the exact byte slice via `Range: bytes=start-end` with `AbortSignal` support, and decompresses it via `DecompressionStream('gzip')`.
+  2. `getTile(z, x, y)` binary-searches the directory in `O(log N)`, fetches the exact byte slice via `Range: bytes=start-end` with `AbortSignal` support, and decompresses it via `DecompressionStream('gzip')`.
   3. **Chromium Cache Workaround:** `fetchRange()` passes `cache: 'no-store'` to bypass Chromium's sparse HTTP disk cache, which otherwise fails concurrent `Range` requests on large (>100 MB) files with `net::ERR_CACHE_OPERATION_NOT_SUPPORTED`. Deck.gl's `TileLayer` LRU cache and Cloudflare's edge cache still handle caching cleanly.
 
 ### 3.3 Vector Tiles — `.sbuf` v3 (`loaders/sbuf.ts`)
@@ -136,7 +136,7 @@ Active leaks (`job_status`) are still loaded from `https://data.wellies.app` as 
 
 ### 4.4 Analytics & Address Search
 * **Analytics (`components/analytics/`):** `AnalyticsView` queries `SpatialAggregateCube` reactively by `activeSystems` to drive KPI cards, `DecadeDecayChart`, `MaterialBarChart`, and `BenchmarkTable`.
-* **NZ Address Search (`AddressSearchModal.svelte`):** Wraps `@cosmkiwi/nz-address-svelte` in `mode="edge"` (0 KB client index download, backed by the `@cosmkiwi/nz-address` Cloudflare Worker). Accessible via the bottom-right Search button on desktop, `Ctrl/Cmd+K`, or the compact Search/Locate buttons integrated into `ControlPanel`'s always-visible mobile header (`sm:hidden`). Selecting an address flies to `zoom: 17` and drops a dismissible address marker (`selected-address-halo` + `selected-address-pin`).
+* **NZ Address Search & Geolocation (`AddressSearchModal.svelte`, `Map.svelte`):** Wraps `@cosmkiwi/nz-address-svelte` in `mode="edge"` (0 KB client index download, backed by the `@cosmkiwi/nz-address` Cloudflare Worker). Accessible via the bottom-right Search button on desktop, `Ctrl/Cmd+K`, or the compact Search/Locate buttons integrated into `ControlPanel`'s always-visible mobile header (`sm:hidden`). Selecting an address flies to `zoom: 17` and drops a dismissible address marker (`selected-address-halo` + `selected-address-pin`). Browser geolocation uses `{ enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }` with a 5-second dismissible error toast if location is denied or times out.
 
 ---
 

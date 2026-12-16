@@ -14,15 +14,16 @@ View the live app here: <a href="https://wellies.app">https://wellies.app</a>
 
 ## System Architecture
 
-Wellies uses a zero-copy binary spatial pipeline paired with a client-side WebGL renderer and OLAP aggregate cube:
+Wellies uses a zero-copy binary spatial pipeline paired with a client-side WebGL renderer and OLAP aggregate cube (see [ARCHITECTURE.md](./ARCHITECTURE.md) for the full technical design):
 
 * **Frontend (`apps/web`)**: [Svelte 5](https://svelte.dev/) + [SvelteKit](https://kit.svelte.dev/) + [Tailwind CSS v4](https://tailwindcss.com/)
 * **Rendering**: [Deck.gl 9](https://deck.gl/) (WebGL binary `PathLayer` / `TileLayer` / `ScatterplotLayer`) over [MapLibre GL JS](https://maplibre.org/)
+* **Address Search**: [`@cosmkiwi/nz-address-svelte`](https://github.com/CosmKiwi/nz-address) (`mode="edge"`, 0 KB client index download, `Ctrl/Cmd+K`)
 * **Spatial Formats** (compiled by the companion **Kea** Polars/Bun ETL pipeline):
   * `.sbufpack` v1 — Single HTTP `Range`-request tile archive with sorted Morton-key directory and per-tile gzip
   * `.sbuf` v3 — 4-byte-aligned binary vector tiles with quantized `Int16` coordinates, fixed-stride attribute structs, and UTF-8 string table
   * `.sidx` — Morton-coded run-length-encoded spatial grid index for skipping empty tile lookups
-  * `.sagg` — In-memory binary aggregate cube powering real-time KPIs, install-year histograms, and national council benchmarking
+  * `.sagg` — In-memory binary aggregate cube powering real-time KPIs, install-year histograms, Source Freshness, and national council benchmarking
 * **Edge Proxy (`wellies-proxy`)**: Cloudflare Worker serving content-hashed R2 artifacts with HTTP `Range` (`206 Partial Content`), CORS, and immutable caching
 
 ---
@@ -55,13 +56,15 @@ Run the Cloudflare Worker Proxy (`wellies-proxy`):
 bun run proxy:dev
 ```
 
-### 3. Checks, Linting & Tests
+### 3. Checks, Linting, Tests & Deployment
 
 ```bash
-bun run check       # SvelteKit sync + svelte-check
-bun run lint        # Prettier + ESLint in apps/web
-bun run build       # Production build of apps/web
-bun run proxy:test  # Vitest suite for wellies-proxy
+bun run check         # SvelteKit sync + svelte-check
+bun run lint          # Prettier + ESLint in apps/web
+bun run build         # Production build of apps/web
+bun run preview       # Preview production build of apps/web
+bun run proxy:test    # Vitest suite for wellies-proxy
+bun run proxy:deploy  # Deploy wellies-proxy to Cloudflare Workers
 ```
 
 ---
@@ -69,6 +72,7 @@ bun run proxy:test  # Vitest suite for wellies-proxy
 ## Data & Credits
 
 * **Infrastructure Data**: Open GIS data published by participating New Zealand municipal councils and water authorities.
+* **Address Search**: Contains data sourced from [Land Information New Zealand (LINZ)](https://data.linz.govt.nz/layer/123113-nz-addresses/) (NZ Addresses, Layer 123113), licensed under CC BY 4.0, Crown Copyright, powered by [`@cosmkiwi/nz-address`](https://github.com/CosmKiwi/nz-address).
 * **Basemaps**: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, styled by [CARTO](https://carto.com/attributions).
 
 ## Disclaimer & Data Accuracy
