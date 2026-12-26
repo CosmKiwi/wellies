@@ -1,6 +1,6 @@
 # Wellies Architecture
 
-**Wellies** is a client-side geospatial web platform for exploring and benchmarking New Zealand municipal 3-waters infrastructure (Potable, Stormwater, and Wastewater) across 15 council networks. It pairs a zero-copy binary spatial tile & OLAP pipeline (compiled by the companion **Kea** ETL tool) with a Svelte 5 + Deck.gl 9 + MapLibre GL frontend and a Cloudflare Worker R2 edge proxy.
+**Wellies** is a client-side geospatial web platform for exploring and benchmarking New Zealand municipal 3-waters infrastructure (Potable, Stormwater, and Wastewater) across 26 council networks. It pairs a zero-copy binary spatial tile & OLAP pipeline (compiled by the companion **Kea** ETL tool) with a Svelte 5 + Deck.gl 9 + MapLibre GL frontend and a Cloudflare Worker R2 edge proxy.
 
 ---
 
@@ -166,7 +166,7 @@ bun run proxy:test    # Run wellies-proxy Vitest suite
 bun run proxy:deploy  # Deploy wellies-proxy to Cloudflare Workers
 ```
 
-### Deployment Order
-1. Publish compiled `.sbufpack`, `.sidx`, `.sagg`, `schema_<hash>.json`, `taxonomy_<hash>.json`, and `manifest.json` from Kea to R2 (`wellies-assets`).
-2. Deploy `wellies-proxy` (`bun run proxy:deploy`) whenever proxy headers/CORS/Range behavior changes.
-3. Build and deploy `apps/web` (`bun run build`) to Cloudflare Pages.
+### Deployment Order & CI/CD
+* **Continuous Integration (`.github/workflows/ci.yml`):** Runs `bun install --frozen-lockfile`, `bun run check`, `bun run lint`, `bun run proxy:test`, and `bun run build` on pushes to `dev`/`main`/`master` and pull requests (never deploys).
+* **Tag-Based Release (`.github/workflows/release.yml`):** Triggered by pushing a `v*` tag (or manual `workflow_dispatch`, which defaults to `dry_run: true`). Runs the full verification suite, builds `apps/web` as a deterministic static SPA (`@sveltejs/adapter-static` → `apps/web/build`), deploys `wellies-proxy` to Cloudflare Workers (`bun run proxy:deploy`), and uploads `apps/web/build` directly to Cloudflare Pages (`wrangler pages deploy`).
+* **Data Publishing:** Compiled `.sbufpack`, `.sidx`, `.sagg`, `schema_<hash>.json`, `taxonomy_<hash>.json`, and `manifest.json` are published independently from Kea to R2 (`wellies-assets`).

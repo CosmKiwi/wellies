@@ -95,7 +95,7 @@
 	$effect(() => {
 		getManifest()
 			.then((data) => (manifestData = data))
-			.catch((err) => console.error('Failed to fetch legacy manifest:', err));
+			.catch(() => (manifestData = null));
 		fetchUtilityData('job_status', true).then((data) => (jobStatusData = data));
 	});
 

@@ -140,12 +140,12 @@ export async function fetchUtilityData(
 		const manifest = await getManifest();
 		const fileInfo = manifest?.[manifestKey] as LegacyManifestFileInfo | undefined;
 		if (!fileInfo || !fileInfo.latest_file) {
-			throw new Error(`No manifest entry found for: ${manifestKey}`);
+			return null;
 		}
 
 		const fileName = fileInfo.latest_file;
 		const res = await fetch(`${DATA_HOST}/${fileName}`);
-		if (!res.ok) throw new Error(`HTTP Error ${res.status}`);
+		if (!res.ok) return null;
 
 		const ds = new DecompressionStream('gzip');
 		const decompressedStream = res.body!.pipeThrough(ds);

@@ -1,0 +1,42 @@
+# Wellies (`https://wellies.app`)
+
+> Independent, open-source New Zealand municipal 3-waters (Potable, Stormwater, Wastewater) infrastructure platform — zero-copy binary spatial tiles (`.sbufpack` / `.sbuf` v3 / `.sidx`), in-memory OLAP aggregate cube (`.sagg`), WebGL Deck.gl renderer, and Cloudflare R2 edge proxy.
+
+- **Live App:** https://wellies.app
+- **Edge Data Proxy:** https://data.wellies.app
+- **Source Repository:** https://github.com/CosmKiwi/wellies
+- **Companion Spatial ETL (`kea`):** https://github.com/CosmKiwi/kea
+- **Repository Docs (Raw Markdown):**
+  - README: https://raw.githubusercontent.com/CosmKiwi/wellies/master/README.md
+  - Architecture: https://raw.githubusercontent.com/CosmKiwi/wellies/master/ARCHITECTURE.md
+  - Roadmap: https://raw.githubusercontent.com/CosmKiwi/wellies/master/ROADMAP.md
+  - Agents Guide: https://raw.githubusercontent.com/CosmKiwi/wellies/master/AGENTS.md
+  - Third-Party Notices: https://raw.githubusercontent.com/CosmKiwi/wellies/master/THIRD_PARTY_NOTICES.md
+
+---
+
+## Public Data Contract (`https://data.wellies.app`)
+
+All spatial assets are published atomically by **Kea** to Cloudflare R2 (`wellies-assets`) and served by `wellies-proxy` with CORS enabled and HTTP `206 Partial Content` byte-range support.
+
+### 1. Discovery Manifest (`GET https://data.wellies.app/manifest.json`)
+- **Caching:** `Cache-Control: no-cache, no-store, must-revalidate` (always fresh).
+- **Shape:** Contains `manifest_updated` (ISO timestamp) and a `files` array. Each tile dataset entry (e.g. `asset: "new_zealand_water_pipes"`) includes an `artifacts` map with exact content-hashed relative paths:
+  - `archive`: `tiles_<hash>.sbufpack` — single Range-request tile archive (`SBPK` v1 header + sorted 20-byte Morton-key directory + per-tile gzip `.sbuf` v3 payloads)
+  - `schema`: `schema_<hash>.json` — attribute column offsets/types + `display` symbology & LOD zoom cutoffs
+  - `taxonomy`: `taxonomy_<hash>.json` — canonical ID-to-label dictionaries (`network_id`, `system_type`, `network_hierarchy`, `material_category`, `material_type`, `surface_type`)
+  - `aggregates`: `aggregates_<hash>.sagg` — compact binary OLAP cube (~345 KB) grouped by `(network_id, system_type, network_hierarchy, material_category, install_year)`
+  - `aggregates_meta`: `aggregates_<hash>.json` — cube column layout & row count
+  - `grid`: `grid_<hash>.sidx` — Morton-coded RLE spatial tile existence index
+
+### 2. Content-Hashed Artifacts (`GET` / `HEAD`)
+- **Caching:** `Cache-Control: public, max-age=31536000, immutable`.
+- **Range Support:** Supports `Range: bytes=start-end` returning `206 Partial Content` with `Content-Range`, `Accept-Ranges: bytes`, `Content-Length`, and `ETag`.
+
+---
+
+## Disclaimer & Attribution
+
+- **Independent & Educational Use Only:** Not affiliated with any council or water authority; not suitable for engineering design, excavation, or on-site decision-making.
+- **Data Licenses:** Council 3-waters GIS data (CC BY 4.0 / NZGOAL), LINZ NZ Addresses via `@cosmkiwi/nz-address` (CC BY 4.0, Crown Copyright), OpenStreetMap/CARTO basemap (ODbL).
+- **Code License:** MIT License (Copyright © 2026 CosmKiwi).
