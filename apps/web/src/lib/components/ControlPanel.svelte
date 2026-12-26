@@ -191,6 +191,17 @@
 
 		return { pathData, startPct, endPct };
 	});
+
+	function getSystemButtonStyle(sysId: number): string {
+		if (!activeSystems.has(sysId)) return '';
+		const [r, g, b] = systemColorMap[sysId] || DEFAULT_SYSTEM_COLORS[sysId];
+		return `background-color: rgba(${r}, ${g}, ${b}, 0.85); box-shadow: 0 0 14px rgba(${r}, ${g}, ${b}, 0.35); border-color: rgba(${r}, ${g}, ${b}, 1);`;
+	}
+
+	function getMaterialButtonClass(matId: number): string {
+		const style = MATERIAL_STYLES[matId] || MATERIAL_STYLES[4];
+		return selectedMaterialCategories.has(matId) ? style.active : style.idle;
+	}
 </script>
 
 <svelte:window
@@ -309,8 +320,10 @@
 			</button>
 
 			<div
-				class="absolute top-full left-0 z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-slate-700 bg-slate-900/95 p-1 shadow-2xl backdrop-blur-xl"
-				class:hidden={!isNetworkMenuOpen}
+				class={[
+					'absolute top-full left-0 z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-slate-700 bg-slate-900/95 p-1 shadow-2xl backdrop-blur-xl',
+					!isNetworkMenuOpen && 'hidden'
+				]}
 			>
 				<button
 					type="button"
@@ -337,16 +350,17 @@
 					{/if}
 				</button>
 				{#each networks as net (net.id)}
-					{@const isSelected = selectedNetworks.has(net.id)}
 					<button
 						type="button"
 						onclick={() => toggleNetwork(net.id)}
-						class="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors {isSelected
+						class="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors {selectedNetworks.has(
+							net.id
+						)
 							? 'bg-blue-600/20 font-bold text-blue-400'
 							: 'text-slate-300 hover:bg-slate-800'}"
 					>
 						<span>{net.label}</span>
-						{#if isSelected}
+						{#if selectedNetworks.has(net.id)}
 							<svg
 								xmlns="http://www.w3.org/2000/svg"
 								width="14"
@@ -368,15 +382,13 @@
 		<!-- 3-Way Dynamic System Type Toggles -->
 		<div class="mb-6 grid grid-cols-3 gap-1 rounded-xl border border-slate-800 bg-slate-900 p-1">
 			{#each SYSTEM_DEFINITIONS as sys (sys.id)}
-				{@const isActive = activeSystems.has(sys.id)}
-				{@const [r, g, b] = systemColorMap[sys.id] || DEFAULT_SYSTEM_COLORS[sys.id]}
 				<button
 					type="button"
 					onclick={() => toggleSystem(sys.id)}
-					style={isActive
-						? `background-color: rgba(${r}, ${g}, ${b}, 0.85); box-shadow: 0 0 14px rgba(${r}, ${g}, ${b}, 0.35); border-color: rgba(${r}, ${g}, ${b}, 1);`
-						: ''}
-					class="rounded-lg border border-transparent py-1.5 text-center text-[10px] font-bold tracking-widest uppercase transition-all {isActive
+					style={getSystemButtonStyle(sys.id)}
+					class="rounded-lg border border-transparent py-1.5 text-center text-[10px] font-bold tracking-widest uppercase transition-all {activeSystems.has(
+						sys.id
+					)
 						? 'text-white'
 						: 'text-slate-500 hover:text-slate-300'}"
 				>
@@ -483,8 +495,10 @@
 			</button>
 
 			<div
-				class="absolute top-full left-0 z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-slate-700 bg-slate-900/95 p-1 shadow-2xl backdrop-blur-xl"
-				class:hidden={!isHierarchyMenuOpen}
+				class={[
+					'absolute top-full left-0 z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-slate-700 bg-slate-900/95 p-1 shadow-2xl backdrop-blur-xl',
+					!isHierarchyMenuOpen && 'hidden'
+				]}
 			>
 				<button
 					type="button"
@@ -511,16 +525,17 @@
 					{/if}
 				</button>
 				{#each hierarchies as h (h.id)}
-					{@const isSelected = selectedHierarchies.has(h.id)}
 					<button
 						type="button"
 						onclick={() => toggleHierarchy(h.id)}
-						class="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors {isSelected
+						class="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors {selectedHierarchies.has(
+							h.id
+						)
 							? 'bg-blue-600/20 font-bold text-blue-400'
 							: 'text-slate-300 hover:bg-slate-800'}"
 					>
 						<span>{h.label}</span>
-						{#if isSelected}
+						{#if selectedHierarchies.has(h.id)}
 							<svg
 								xmlns="http://www.w3.org/2000/svg"
 								width="14"
@@ -557,14 +572,12 @@
 			</div>
 			<div class="flex flex-wrap gap-1.5">
 				{#each materialCategories as mat (mat.id)}
-					{@const active = selectedMaterialCategories.has(mat.id)}
-					{@const style = MATERIAL_STYLES[mat.id] || MATERIAL_STYLES[4]}
 					<button
 						type="button"
 						onclick={() => toggleMaterial(mat.id)}
-						class="rounded border px-2 py-1 font-mono text-[10px] transition-all select-none {active
-							? style.active
-							: style.idle}"
+						class="rounded border px-2 py-1 font-mono text-[10px] transition-all select-none {getMaterialButtonClass(
+							mat.id
+						)}"
 					>
 						{mat.label}
 					</button>

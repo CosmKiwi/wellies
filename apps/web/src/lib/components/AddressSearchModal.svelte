@@ -31,8 +31,10 @@
 
 <!-- Keep mounted (hidden when closed) so AddressComplete retains its in-memory street index & Range cache -->
 <div
-	class="fixed inset-0 z-[100] flex items-start justify-center bg-slate-950/80 px-4 pt-20 backdrop-blur-md sm:pt-28"
-	class:hidden={!open}
+	class={[
+		'fixed inset-0 z-[100] flex items-start justify-center bg-slate-950/80 px-4 pt-20 backdrop-blur-md sm:pt-28',
+		!open && 'hidden'
+	]}
 	onclick={(e) => {
 		if (e.target === e.currentTarget) open = false;
 	}}

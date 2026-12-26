@@ -107,11 +107,12 @@
 
 		<div class="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 p-1">
 			{#each SYSTEMS as sys (sys.id)}
-				{@const active = activeSystems.has(sys.id)}
 				<button
 					type="button"
 					onclick={() => toggleSystem(sys.id)}
-					class="rounded-lg border px-3 py-1.5 text-[11px] font-bold tracking-widest uppercase transition-all {active
+					class="rounded-lg border px-3 py-1.5 text-[11px] font-bold tracking-widest uppercase transition-all {activeSystems.has(
+						sys.id
+					)
 						? sys.activeClass
 						: 'border-transparent text-slate-500 hover:text-slate-300'}"
 				>

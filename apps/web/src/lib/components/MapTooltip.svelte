@@ -89,6 +89,15 @@
 	let posY = $derived(
 		pinned ? y : typeof window !== 'undefined' && y + 280 > window.innerHeight ? y - 260 : y + 16
 	);
+	let leak = $derived(type === 'leak' ? (data as LeakTooltipData) : null);
+	let pipe = $derived(type === 'pipe' ? (data as PipeTooltipData) : null);
+	let badgeColor = $derived(
+		pipe?.sysId === 1
+			? 'bg-blue-500/20 text-blue-400 border-blue-500/30'
+			: pipe?.sysId === 2
+				? 'bg-purple-500/20 text-purple-400 border-purple-500/30'
+				: 'bg-orange-500/20 text-orange-400 border-orange-500/30'
+	);
 </script>
 
 <div
@@ -97,8 +106,7 @@
 		: 'pointer-events-none'} absolute top-0 left-0 z-[1000] will-change-transform"
 	style="transform: translate3d({posX}px, {posY}px, 0);"
 >
-	{#if type === 'leak'}
-		{@const leak = data as LeakTooltipData}
+	{#if leak}
 		<div
 			class="rounded-xl border {pinned
 				? 'border-red-400/70 ring-1 ring-red-400/30'
@@ -136,15 +144,7 @@
 				<div><span class="text-slate-500">Type:</span> {leak.watertype}</div>
 			</div>
 		</div>
-	{:else if type === 'pipe'}
-		{@const pipe = data as PipeTooltipData}
-		{@const badgeColor =
-			pipe.sysId === 1
-				? 'bg-blue-500/20 text-blue-400 border-blue-500/30'
-				: pipe.sysId === 2
-					? 'bg-purple-500/20 text-purple-400 border-purple-500/30'
-					: 'bg-orange-500/20 text-orange-400 border-orange-500/30'}
-
+	{:else if pipe}
 		<div
 			class="w-80 rounded-xl border {pinned
 				? 'border-blue-400/70 ring-1 ring-blue-400/30'

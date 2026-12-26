@@ -215,17 +215,17 @@
 									</thead>
 									<tbody class="divide-y divide-slate-800/50 font-mono">
 										{#each networkFreshnessRows as row (row.key)}
-											{@const sysColor =
-												row.systemType === 1
-													? 'text-blue-400'
-													: row.systemType === 2
-														? 'text-purple-400'
-														: 'text-orange-400'}
 											<tr class="hover:bg-slate-900/60">
 												<td class="px-3 py-1.5 font-sans font-medium text-slate-200">
 													{row.networkLabel}
 												</td>
-												<td class="px-2 py-1.5 font-sans font-semibold {sysColor}">
+												<td
+													class="px-2 py-1.5 font-sans font-semibold {row.systemType === 1
+														? 'text-blue-400'
+														: row.systemType === 2
+															? 'text-purple-400'
+															: 'text-orange-400'}"
+												>
 													{row.systemLabel}
 												</td>
 												<td class="px-2 py-1.5 text-right text-slate-300">

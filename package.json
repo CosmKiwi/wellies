@@ -2,6 +2,7 @@
 	"name": "wellies",
 	"private": true,
 	"type": "module",
+	"packageManager": "bun@1.5.0",
 	"workspaces": [
 		"apps/*",
 		"wellies-proxy"
@@ -17,6 +18,6 @@
 		"proxy:deploy": "bun --filter wellies-proxy deploy"
 	},
 	"devDependencies": {
-		"@types/bun": "^1.4.5"
+		"@types/bun": "^1.5.0"
 	}
 }
