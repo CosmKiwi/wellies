@@ -23,7 +23,7 @@ Scaling Wellies to a national multi-council platform (26 NZ councils, 2.84M+ pip
 - [x] `@sveltejs/adapter-static` (`apps/web/build`) + GitHub Actions `ci.yml` & `v*`-tag `release.yml` direct upload to Cloudflare Workers & Pages.
 - [x] CosmKiwi documentation & repo hygiene (`ROADMAP.md`, `AGENTS.md`, `THIRD_PARTY_NOTICES.md`, `apps/web/static/llms.txt`) and silent legacy `job_status` degradation.
 - [ ] `apps/web` binary loader unit tests (`sbuf.ts`, `sbufpack.ts`, `spatialGrid.ts`, `sagg.ts`) wired into CI and release workflows.
-- [ ] Interactive Analytics Explorer (`SpatialAggregateCube.groupBy()`, `@tanstack/charts` `1.6.1`, `@tanstack/svelte-table` v9, data-honest coverage % KPIs, Copy TSV / Export CSV).
+- [x] Interactive Analytics Explorer (`SpatialAggregateCube.groupBy()`, `@tanstack/charts` `1.6.1`, `@tanstack/svelte-table` v9, data-honest coverage % KPIs, Copy TSV / Export CSV).
 
 ---
 

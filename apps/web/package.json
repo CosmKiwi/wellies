@@ -47,6 +47,8 @@
 		"@deck.gl/extensions": "^9.4.3",
 		"@deck.gl/geo-layers": "^9.4.3",
 		"@deck.gl/layers": "^9.4.3",
+		"@tanstack/charts": "^1.6.1",
+		"@tanstack/svelte-table": "^9.3.8",
 		"apache-arrow": "^21.2.0",
 		"maplibre-gl": "^5.24.2"
 	}
