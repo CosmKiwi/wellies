@@ -101,6 +101,7 @@
 		const mode = effectiveMode;
 		const yLabel = metricDef.axisLabel;
 		const palette = seriesPalette;
+		const colorMap = seriesColorMap;
 
 		const barMark = isSplit
 			? barY(rows, {
@@ -108,6 +109,7 @@
 					y: 'value',
 					z: 'series',
 					color: 'series',
+					fill: (d) => colorMap[d.series] ?? '#3b82f6',
 					key: 'id',
 					layout: mode === 'stacked' ? stack() : group({ padding: 0.08 }),
 					radius: mode === 'stacked' ? { end: 3 } : { end: 4 },
@@ -166,52 +168,111 @@
 				palette
 			},
 			focus: isSplit ? 'group-x' : 'nearest-x',
-			tooltip
+			tooltip: {
+				use: tooltip,
+				placement: ['right', 'left'],
+				offset: 32
+			}
 		});
 	});
 </script>
 
 {#snippet customTooltip(ctx: ChartTooltipBodySnippetContext<ChartDatum>)}
 	<div
-		class="min-w-[210px] rounded-xl border border-slate-700/90 bg-slate-950/95 p-3 text-xs text-slate-200 shadow-2xl backdrop-blur-md"
+		class={[
+			'rounded-xl border border-slate-700/90 bg-slate-950/95 p-3 text-xs text-slate-200 shadow-2xl backdrop-blur-md',
+			ctx.points.length > 6 ? 'max-w-[380px] min-w-[300px]' : 'min-w-[210px]'
+		]}
 	>
 		<div class="mb-2 border-b border-slate-800 pb-1.5 font-bold text-white">
 			{String(ctx.primaryPoint?.xValue ?? ctx.points[0]?.xValue ?? '')}
 		</div>
-		<div class="space-y-2">
-			{#each ctx.points as pt (pt.datum.id)}
-				<div class="space-y-0.5">
-					<div class="flex items-center justify-between gap-4">
+
+		{#if ctx.points.length > 6}
+			<!-- Compact layout for high-cardinality splits (e.g. 16 install decades) -->
+			{#if ctx.primaryPoint}
+				<div class="mb-2 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5">
+					<div class="flex items-center justify-between gap-3">
 						<div class="flex items-center gap-1.5 truncate">
-							{#if hasSplit}
-								<span
-									class="inline-block h-2 w-2 shrink-0 rounded-full"
-									style="background-color: {seriesColorMap[pt.datum.series] ?? '#3b82f6'}"
-								></span>
-								<span class="truncate font-medium text-slate-200">{pt.datum.series}</span>
-							{:else}
-								<span class="font-medium text-slate-300">{metricDef.shortLabel}</span>
-							{/if}
+							<span
+								class="inline-block h-2 w-2 shrink-0 rounded-full"
+								style="background-color: {ctx.primaryPoint.color ||
+									seriesColorMap[ctx.primaryPoint.datum.series] ||
+									'#3b82f6'}"
+							></span>
+							<span class="truncate font-semibold text-white">
+								{ctx.primaryPoint.datum.series}
+							</span>
 						</div>
-						<span class="font-mono font-bold text-white">
+						<span class="font-mono font-bold text-blue-300">
+							{metricDef.format(ctx.primaryPoint.datum.rawValue)}
+						</span>
+					</div>
+					<div class="mt-0.5 flex flex-wrap gap-x-2.5 font-mono text-[10px] text-slate-300">
+						<span>{ctx.primaryPoint.datum.assetCount.toLocaleString()} assets</span>
+						<span>{ctx.primaryPoint.datum.lengthKm.toLocaleString()} km</span>
+						<span>Dated {ctx.primaryPoint.datum.datedPct.toFixed(0)}%</span>
+					</div>
+				</div>
+			{/if}
+			<div class="grid max-h-60 grid-cols-2 gap-x-4 gap-y-1 overflow-y-auto text-[11px]">
+				{#each ctx.points as pt (pt.key)}
+					<div
+						class={[
+							'flex items-center justify-between gap-2 rounded px-1.5 py-0.5',
+							ctx.primaryPoint?.key === pt.key &&
+								'bg-blue-500/20 font-semibold text-white ring-1 ring-blue-400/50'
+						]}
+					>
+						<div class="flex items-center gap-1.5 truncate">
+							<span
+								class="inline-block h-2 w-2 shrink-0 rounded-full"
+								style="background-color: {pt.color || seriesColorMap[pt.datum.series] || '#3b82f6'}"
+							></span>
+							<span class="truncate text-slate-300">{pt.datum.series}</span>
+						</div>
+						<span class="shrink-0 font-mono text-[10px] font-semibold text-slate-200">
 							{metricDef.format(pt.datum.rawValue)}
 						</span>
 					</div>
-					<div class="flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-[10px] text-slate-400">
-						<span>{pt.datum.assetCount.toLocaleString()} assets</span>
-						<span>{pt.datum.lengthKm.toLocaleString()} km</span>
-						<span>Dated {pt.datum.datedPct.toFixed(0)}%</span>
-						{#if pt.datum.expectedLifeCoveragePct > 0}
-							<span>Life cov {pt.datum.expectedLifeCoveragePct.toFixed(0)}%</span>
-						{/if}
+				{/each}
+			</div>
+		{:else}
+			<div class="space-y-2">
+				{#each ctx.points as pt (pt.datum.id)}
+					<div class="space-y-0.5">
+						<div class="flex items-center justify-between gap-4">
+							<div class="flex items-center gap-1.5 truncate">
+								{#if hasSplit}
+									<span
+										class="inline-block h-2 w-2 shrink-0 rounded-full"
+										style="background-color: {seriesColorMap[pt.datum.series] ?? '#3b82f6'}"
+									></span>
+									<span class="truncate font-medium text-slate-200">{pt.datum.series}</span>
+								{:else}
+									<span class="font-medium text-slate-300">{metricDef.shortLabel}</span>
+								{/if}
+							</div>
+							<span class="font-mono font-bold text-white">
+								{metricDef.format(pt.datum.rawValue)}
+							</span>
+						</div>
+						<div class="flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-[10px] text-slate-400">
+							<span>{pt.datum.assetCount.toLocaleString()} assets</span>
+							<span>{pt.datum.lengthKm.toLocaleString()} km</span>
+							<span>Dated {pt.datum.datedPct.toFixed(0)}%</span>
+							{#if pt.datum.expectedLifeCoveragePct > 0}
+								<span>Life cov {pt.datum.expectedLifeCoveragePct.toFixed(0)}%</span>
+							{/if}
+						</div>
 					</div>
-				</div>
-			{/each}
-		</div>
+				{/each}
+			</div>
+		{/if}
 	</div>
 {/snippet}
 
-<div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 backdrop-blur-xl">
+<div class="relative z-20 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 backdrop-blur-xl">
 	<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 		<div>
 			<h3 class="text-xs font-bold tracking-widest text-slate-200 uppercase">
