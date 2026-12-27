@@ -10,12 +10,7 @@
 	import type { ResolvedAddress } from '@cosmkiwi/nz-address-svelte';
 	import { Map as MapIcon, BarChart3, Info } from '@lucide/svelte';
 	import { MAX_INSTALL_YEAR, MIN_INSTALL_YEAR } from '$lib/constants';
-	import {
-		fetchUtilityData,
-		getManifest,
-		type LegacyManifest,
-		type UtilityBinaryData
-	} from '$lib/data-pipeline';
+	import type { LegacyManifest, UtilityBinaryData } from '$lib/data-pipeline';
 	import { loadTileManifest } from '$lib/loaders/manifest';
 	import { fetchAggregateCube, type SpatialAggregateCube } from '$lib/loaders/sagg';
 	import {
@@ -34,7 +29,7 @@
 
 	let yearRange = $state<[number, number]>([MIN_INSTALL_YEAR, MAX_INSTALL_YEAR]);
 	let showUnknown = $state(true);
-	let showLeaks = $state(true);
+	const showLeaks = false;
 	let colorMode = $state('default');
 	let showDisclaimer = $state(false);
 	let showAddressSearch = $state(false);
@@ -58,8 +53,8 @@
 		};
 	});
 
-	let jobStatusData = $state<UtilityBinaryData | null>(null);
-	let manifestData = $state<LegacyManifest | null>(null);
+	const jobStatusData: UtilityBinaryData | null = null;
+	const manifestData: LegacyManifest | null = null;
 	let extractionDate = $state<string | null>(null);
 	let tileMeta = $state<TileMetadataContext | null>(null);
 	let taxonomy = $state<TileTaxonomy | null>(null);
@@ -98,13 +93,6 @@
 			yearRange,
 			includeUnknown: showUnknown
 		});
-	});
-
-	$effect(() => {
-		getManifest()
-			.then((data) => (manifestData = data))
-			.catch(() => (manifestData = null));
-		fetchUtilityData('job_status', true).then((data) => (jobStatusData = data));
 	});
 
 	onMount(async () => {
@@ -213,7 +201,6 @@
 			{selectedMaterialCategories}
 			bind:yearRange
 			bind:showUnknown
-			bind:showLeaks
 			bind:colorMode
 			{stats}
 			{taxonomy}

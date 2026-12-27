@@ -1,5 +1,5 @@
 // apps/web/src/lib/loaders/sagg.ts
-import { MAX_INSTALL_YEAR, MIN_INSTALL_YEAR } from '$lib/constants';
+import { MAX_INSTALL_YEAR, MIN_INSTALL_YEAR } from '../constants';
 import { getAssetManifestEntry, resolveArtifactUrl } from './manifest';
 
 export interface SaggMeta {

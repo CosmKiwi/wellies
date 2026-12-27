@@ -14,7 +14,6 @@
 		selectedMaterialCategories = $bindable(new SvelteSet()),
 		yearRange = $bindable([MIN_INSTALL_YEAR, MAX_INSTALL_YEAR]),
 		showUnknown = $bindable(true),
-		showLeaks = $bindable(true),
 		colorMode = $bindable('default'),
 		stats = {
 			assetCount: 0,
@@ -47,7 +46,6 @@
 		selectedMaterialCategories: SvelteSet<number>;
 		yearRange: [number, number];
 		showUnknown: boolean;
-		showLeaks: boolean;
 		colorMode: string;
 		stats: SaggQueryResult;
 		taxonomy: TileTaxonomy | null;
@@ -452,17 +450,6 @@
 				>
 				<div class="relative inline-flex items-center">
 					<input type="checkbox" bind:checked={showUnknown} class="peer sr-only" />
-					<div
-						class="h-5 w-9 rounded-full bg-slate-800 transition-colors peer-checked:bg-blue-600 after:absolute after:top-[2px] after:left-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-all peer-checked:after:translate-x-4"
-					></div>
-				</div>
-			</label>
-
-			<label class="flex cursor-pointer items-center justify-between select-none">
-				<span class="text-xs font-bold tracking-widest text-slate-400 uppercase">Include Leaks</span
-				>
-				<div class="relative inline-flex items-center">
-					<input type="checkbox" bind:checked={showLeaks} class="peer sr-only" />
 					<div
 						class="h-5 w-9 rounded-full bg-slate-800 transition-colors peer-checked:bg-blue-600 after:absolute after:top-[2px] after:left-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-all peer-checked:after:translate-x-4"
 					></div>

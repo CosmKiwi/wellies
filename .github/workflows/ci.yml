@@ -30,6 +30,9 @@ jobs:
       - name: Prettier & ESLint
         run: bun run lint
 
+      - name: Web binary loader unit tests
+        run: bun run test
+
       - name: Proxy Vitest suite
         run: bun run proxy:test
 

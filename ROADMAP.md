@@ -22,13 +22,14 @@ Scaling Wellies to a national multi-council platform (26 NZ councils, 2.84M+ pip
 - [x] Click-to-pin 3-layer color-matched pipe glow, dimmed background (`opacity: 0.28`), map-anchored draggable tooltips, `@cosmkiwi/nz-address-svelte` (`mode="edge"`) address search & geolocation, and per-network Source Freshness modal.
 - [x] `@sveltejs/adapter-static` (`apps/web/build`) + GitHub Actions `ci.yml` & `v*`-tag `release.yml` direct upload to Cloudflare Workers & Pages.
 - [x] CosmKiwi documentation & repo hygiene (`ROADMAP.md`, `AGENTS.md`, `THIRD_PARTY_NOTICES.md`, `apps/web/static/llms.txt`) and silent legacy `job_status` degradation.
-- [ ] `apps/web` binary loader unit tests (`sbuf.ts`, `sbufpack.ts`, `spatialGrid.ts`, `sagg.ts`) wired into CI and release workflows.
+- [x] `apps/web` binary loader unit tests (`sbuf.ts`, `sbufpack.ts`, `spatialGrid.ts`, `sagg.ts`) wired into CI and release workflows.
 - [x] Interactive Analytics Explorer (`SpatialAggregateCube.groupBy()`, `@tanstack/charts` `1.6.1`, `@tanstack/svelte-table` v9, data-honest coverage % KPIs, Copy TSV / Export CSV).
 
 ---
 
-## `v0.3.0` — National Expansion & Water NZ IMF v0.4
+## `v0.3.0` — National Expansion, Automated Kea CI & Water NZ IMF v0.4
 
+- [ ] Move Wellies' NZ 3-waters `configs/` into this repo and automate periodic R2 refreshes via a `wellies` GitHub Action running the published **`@cosmkiwi/kea`** CLI (`bunx @cosmkiwi/kea run --config wellies_r2_sync`, triggered on schedule by `cf-gh-cron`).
 - [ ] Expand coverage from 26 → 40+ New Zealand councils via the `kea` Auto-Builder pipeline.
 - [ ] Align schemas and analytics to **Water NZ Infrastructure Metadata Framework (IMF) v0.4** (`WNZ-IMF-AIR` / `3WADS v4.0`) with 9-state Basis of Record provenance and a 5-gate mandatory binary acceptance scorecard.
 - [ ] Shareable deep-link URLs preserving viewport, selected network/filters, pinned pipe/address, and active Analytics slice.

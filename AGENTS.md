@@ -71,6 +71,7 @@ bun install           # Install workspace dependencies (apps/web + wellies-proxy
 bun dev               # Start apps/web Vite dev server (loads apps/web/static/manifest.json)
 bun run check         # SvelteKit sync + svelte-check (must be 0 errors, 0 warnings)
 bun run lint          # Prettier check + ESLint in apps/web
+bun run test          # Bun unit tests for apps/web binary loaders
 bun run build         # Static SPA build -> apps/web/build/
 bun run proxy:dev     # Local Wrangler dev server for wellies-proxy
 bun run proxy:test    # Vitest suite for wellies-proxy (Cloudflare Workers pool)
@@ -83,7 +84,7 @@ bun run proxy:deploy  # Deploy wellies-proxy to Cloudflare Workers
 
 1. Develop and verify on `dev`:
    ```bash
-   bun run check && bun run lint && bun run proxy:test && bun run build
+   bun run check && bun run lint && bun run test && bun run proxy:test && bun run build
    ```
 2. Merge `dev` → `master` (Cloudflare Pages automatic Git deploys are disabled so merging to `master` never touches live `wellies.app`).
 3. Create and push a version tag `vX.Y.Z` (or publish a GitHub Release targeting `master`):

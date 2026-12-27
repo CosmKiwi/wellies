@@ -26,12 +26,10 @@ function morton2D(x: number, y: number): number {
 	return (zy << 1) | zx;
 }
 
-export async function loadSpatialGridIndex(assetName: string): Promise<SpatialGridIndex> {
-	const entry = await getAssetManifestEntry(assetName);
-	const gridUrl = resolveArtifactUrl(entry.artifacts.grid);
-	const res = await fetch(gridUrl);
-	if (!res.ok) throw new Error(`Failed to load grid index for ${assetName} (HTTP ${res.status})`);
-	const buf = await res.arrayBuffer();
+export function parseSpatialGridIndex(buf: ArrayBuffer): SpatialGridIndex {
+	if (buf.byteLength < 32) {
+		throw new Error(`Spatial grid index too small (${buf.byteLength} bytes)`);
+	}
 	const view = new DataView(buf);
 
 	// Validate Header (32 bytes)
@@ -111,4 +109,13 @@ export async function loadSpatialGridIndex(assetName: string): Promise<SpatialGr
 	}
 
 	return { macroZoom, minZoom, maxZoom, bbox, hasTile };
+}
+
+export async function loadSpatialGridIndex(assetName: string): Promise<SpatialGridIndex> {
+	const entry = await getAssetManifestEntry(assetName);
+	const gridUrl = resolveArtifactUrl(entry.artifacts.grid);
+	const res = await fetch(gridUrl);
+	if (!res.ok) throw new Error(`Failed to load grid index for ${assetName} (HTTP ${res.status})`);
+	const buf = await res.arrayBuffer();
+	return parseSpatialGridIndex(buf);
 }
