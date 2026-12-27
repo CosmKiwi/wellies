@@ -1,12 +1,14 @@
 <!-- apps/web/src/lib/components/DisclaimerModal.svelte -->
 <script lang="ts">
 	import type { LegacyManifest, LegacyManifestFileInfo } from '$lib/data-pipeline';
+	import type { WelliesManifest } from '$lib/loaders/manifest';
 	import type { SpatialAggregateCube } from '$lib/loaders/sagg';
 	import type { TileTaxonomy } from '$lib/loaders/tileMetadata';
 
 	interface Props {
 		open: boolean;
 		manifestData?: LegacyManifest | null;
+		tileManifest?: WelliesManifest | null;
 		cube?: SpatialAggregateCube | null;
 		taxonomy?: TileTaxonomy | null;
 		extractionDate?: string | null;
@@ -15,6 +17,7 @@
 	let {
 		open = $bindable(false),
 		manifestData = null,
+		tileManifest = null,
 		cube = null,
 		taxonomy = null,
 		extractionDate = null
@@ -50,7 +53,40 @@
 		});
 	}
 
-	let formattedExtractionDate = $derived(formatIsoDate(extractionDate));
+	let formattedExtractionDate = $derived(
+		formatIsoDate(extractionDate ?? tileManifest?.manifest_updated ?? null)
+	);
+
+	// Per-(network_id, system_type_id) extracted_at lookup from Kea manifest sources[]
+	let sourceExtractedByKey = $derived.by(() => {
+		const map: Record<string, string> = {};
+		const sources =
+			tileManifest?.files?.find((f) => f.asset === 'new_zealand_water_pipes')?.sources ??
+			tileManifest?.files?.[0]?.sources ??
+			[];
+		for (const src of sources) {
+			if (!src.extracted_at) continue;
+			const key = `${src.network_id}-${src.system_type_id}`;
+			const existing = map[key];
+			if (!existing || src.extracted_at > existing) {
+				map[key] = src.extracted_at;
+			}
+		}
+		return map;
+	});
+
+	let pipelineHealthNote = $derived.by(() => {
+		const summary = tileManifest?.health_summary;
+		if (!summary || summary.unhealthy <= 0) return null;
+		const activeCount = summary.total - summary.unhealthy;
+		const unavailable = (tileManifest?.health ?? []).filter((h) => h.status === 'unhealthy');
+		return {
+			activeCount,
+			total: summary.total,
+			unhealthyCount: summary.unhealthy,
+			unavailable
+		};
+	});
 
 	let networkNames = $derived.by(() => {
 		if (!taxonomy?.network_id) return [];
@@ -75,13 +111,15 @@
 							: row.systemType === 3
 								? 'Wastewater'
 								: `System #${row.systemType}`);
+				const key = `${row.networkId}-${row.systemType}`;
+				const sourceIso = sourceExtractedByKey[key];
 				return {
-					key: `${row.networkId}-${row.systemType}`,
+					key,
 					networkLabel,
 					systemType: row.systemType,
 					systemLabel,
 					latestInstall: formatYmd(row.latestInstallDate, row.latestInstallYear),
-					extracted: formattedExtractionDate
+					extracted: sourceIso ? formatIsoDate(sourceIso) : formattedExtractionDate
 				};
 			})
 			.sort((a, b) => a.networkLabel.localeCompare(b.networkLabel) || a.systemType - b.systemType);
@@ -250,6 +288,28 @@
 						{:else}
 							<div class="animate-pulse text-[11px] text-slate-500">
 								Loading freshness metrics...
+							</div>
+						{/if}
+
+						{#if pipelineHealthNote}
+							<div
+								class="rounded-lg border border-amber-500/25 bg-amber-950/20 px-3 py-2 text-[11px] leading-relaxed text-amber-200/90"
+							>
+								<span class="font-mono font-semibold text-amber-300">
+									{pipelineHealthNote.activeCount} / {pipelineHealthNote.total}
+								</span>
+								council layers active ·
+								<span class="font-semibold text-amber-300">
+									{pipelineHealthNote.unhealthyCount} unavailable upstream:
+								</span>
+								{#each pipelineHealthNote.unavailable as item, idx (item.asset)}
+									<span
+										title={item.error ?? 'Upstream endpoint unavailable'}
+										class="cursor-help underline decoration-amber-400/50 decoration-dotted underline-offset-2"
+										>{item.asset}</span
+									>{#if idx < pipelineHealthNote.unavailable.length - 1},
+									{/if}
+								{/each}
 							</div>
 						{/if}
 

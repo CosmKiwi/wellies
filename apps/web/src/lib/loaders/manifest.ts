@@ -9,11 +9,51 @@ export interface TileArtifacts {
 	grid: string;
 }
 
+export interface ManifestSourceEntry {
+	asset: string;
+	network: string;
+	network_id: number;
+	system_type: string;
+	system_type_id: number;
+	url: string;
+	extracted_at: string;
+	last_edit_date?: string;
+	layer_name?: string;
+	copyright_text?: string;
+}
+
+export interface ManifestHealthSummary {
+	total: number;
+	healthy: number;
+	cached: number;
+	stale_fallback: number;
+	unhealthy: number;
+}
+
+export interface ManifestHealthEntry {
+	asset: string;
+	url: string;
+	status: 'healthy' | 'cached' | 'stale_fallback' | 'unhealthy' | string;
+	checked_at: string;
+	latency_ms?: number;
+	http_status?: number;
+	error?: string;
+	used_cached_artifact?: boolean;
+	fallback_source?: string;
+	last_good_extracted_at?: string;
+	network?: string;
+	network_id?: number;
+	system_type?: string;
+	system_type_id?: number;
+}
+
 export interface TileManifestEntry {
 	network: string;
 	asset: string;
 	path: string;
 	hash: string;
+	load_date?: string;
+	tile_count?: number;
 	bbox: {
 		minX: number;
 		minY: number;
@@ -22,10 +62,14 @@ export interface TileManifestEntry {
 	};
 	is_tile_directory: boolean;
 	artifacts: TileArtifacts;
+	sources?: ManifestSourceEntry[];
 }
 
 export interface WelliesManifest {
 	manifest_updated?: string;
+	attributions?: string[];
+	health_summary?: ManifestHealthSummary;
+	health?: ManifestHealthEntry[];
 	files?: TileManifestEntry[];
 	[key: string]: unknown;
 }

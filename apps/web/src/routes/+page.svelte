@@ -11,7 +11,7 @@
 	import { Map as MapIcon, BarChart3, Info } from '@lucide/svelte';
 	import { MAX_INSTALL_YEAR, MIN_INSTALL_YEAR } from '$lib/constants';
 	import type { LegacyManifest, UtilityBinaryData } from '$lib/data-pipeline';
-	import { loadTileManifest } from '$lib/loaders/manifest';
+	import { loadTileManifest, type WelliesManifest } from '$lib/loaders/manifest';
 	import { fetchAggregateCube, type SpatialAggregateCube } from '$lib/loaders/sagg';
 	import {
 		loadTileMetadata,
@@ -56,6 +56,7 @@
 	const jobStatusData: UtilityBinaryData | null = null;
 	const manifestData: LegacyManifest | null = null;
 	let extractionDate = $state<string | null>(null);
+	let tileManifest = $state<WelliesManifest | null>(null);
 	let tileMeta = $state<TileMetadataContext | null>(null);
 	let taxonomy = $state<TileTaxonomy | null>(null);
 	let cube = $state<SpatialAggregateCube | null>(null);
@@ -97,7 +98,7 @@
 
 	onMount(async () => {
 		try {
-			const [cubeInstance, meta, tileManifest] = await Promise.all([
+			const [cubeInstance, meta, loadedManifest] = await Promise.all([
 				fetchAggregateCube('new_zealand_water_pipes'),
 				loadTileMetadata('new_zealand_water_pipes'),
 				loadTileManifest().catch(() => null)
@@ -105,7 +106,8 @@
 			cube = cubeInstance;
 			tileMeta = meta;
 			taxonomy = meta.taxonomy;
-			extractionDate = tileManifest?.manifest_updated ?? null;
+			tileManifest = loadedManifest;
+			extractionDate = loadedManifest?.manifest_updated ?? null;
 			loadError = null;
 		} catch (err) {
 			console.error('Failed to initialize engine artifacts:', err);
@@ -248,5 +250,12 @@
 			selectedAddress = address;
 		}}
 	/>
-	<DisclaimerModal bind:open={showDisclaimer} {manifestData} {cube} {taxonomy} {extractionDate} />
+	<DisclaimerModal
+		bind:open={showDisclaimer}
+		{manifestData}
+		{tileManifest}
+		{cube}
+		{taxonomy}
+		{extractionDate}
+	/>
 </div>
