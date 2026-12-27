@@ -273,7 +273,7 @@
 	}
 </script>
 
-<div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 backdrop-blur-xl">
+<div class="relative z-10 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 backdrop-blur-xl">
 	<!-- Table Toolbar -->
 	<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 		<div class="flex flex-wrap items-center gap-2">
