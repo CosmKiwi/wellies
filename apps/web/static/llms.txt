@@ -38,5 +38,5 @@ All spatial assets are published atomically by **Kea** to Cloudflare R2 (`wellie
 ## Disclaimer & Attribution
 
 - **Independent & Educational Use Only:** Not affiliated with any council or water authority; not suitable for engineering design, excavation, or on-site decision-making.
-- **Data Licenses:** Council 3-waters GIS data (CC BY 4.0 / NZGOAL), LINZ NZ Addresses via `@cosmkiwi/nz-address` (CC BY 4.0, Crown Copyright), OpenStreetMap/CARTO basemap (ODbL).
+- **Data Licenses:** Publicly published NZ council 3-waters GIS datasets (CC BY 4.0, NZGOAL, or each authority's published open-data terms; all source data remains the property of the respective authority), LINZ NZ Addresses via `@cosmkiwi/nz-address` (CC BY 4.0, Crown Copyright), OpenStreetMap/CARTO basemap (ODbL).
 - **Code License:** MIT License (Copyright © 2026 CosmKiwi).

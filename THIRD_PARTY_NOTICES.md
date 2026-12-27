@@ -9,8 +9,8 @@ It incorporates or consumes the following third-party open data and open-source 
 ## Data Sources
 
 1. **New Zealand Municipal Council & Water Authority Open GIS Data**
-   - **Sources:** Publicly published 3-waters (Potable, Stormwater, Wastewater) GIS datasets from participating New Zealand city and district councils and water authorities (including Auckland/Watercare, Wellington Water, Christchurch, Hamilton, Dunedin, Tauranga, Ashburton, Invercargill, Napier, New Plymouth, Palmerston North, Rotorua, Timaru, Waimakariri, Waitaki, and additional councils as onboarded via Kea).
-   - **License:** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) / New Zealand Government Open Access and Licensing (NZGOAL) per publishing authority.
+   - **Sources:** Publicly published 3-waters (Potable, Stormwater, Wastewater) GIS datasets from New Zealand city and district councils and water authorities (including Auckland/Watercare, Wellington Water, Christchurch, Hamilton, Dunedin, Tauranga, Ashburton, Invercargill, Napier, New Plymouth, Palmerston North, Rotorua, Timaru, Waimakariri, Waitaki, and additional councils as onboarded via Kea).
+   - **License:** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), New Zealand Government Open Access and Licensing (NZGOAL), or each authority's published open-data terms. All source data remains the property of the respective authority; contact us via GitHub to update attribution or request removal.
    - **Usage:** Normalized and compiled offline by the companion **Kea** ETL pipeline into `.sbufpack` / `.sbuf` v3 vector tiles, `.sidx` spatial indexes, and `.sagg` aggregate cubes.
 
 2. **Land Information New Zealand (LINZ) — NZ Street Addresses**

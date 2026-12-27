@@ -71,7 +71,7 @@ bun run proxy:deploy  # Deploy wellies-proxy to Cloudflare Workers
 
 ## Data & Credits
 
-* **Infrastructure Data**: Open GIS data published by participating New Zealand municipal councils and water authorities.
+* **Infrastructure Data**: Publicly available GIS datasets published by New Zealand municipal councils and water authorities (under CC BY 4.0, NZGOAL, or each authority's published open-data terms). All source data remains the property of the respective authority.
 * **Address Search**: Contains data sourced from [Land Information New Zealand (LINZ)](https://data.linz.govt.nz/layer/123113-nz-addresses/) (NZ Addresses, Layer 123113), licensed under CC BY 4.0, Crown Copyright, powered by [`@cosmkiwi/nz-address`](https://github.com/CosmKiwi/nz-address).
 * **Basemaps**: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, styled by [CARTO](https://carto.com/attributions).
 
