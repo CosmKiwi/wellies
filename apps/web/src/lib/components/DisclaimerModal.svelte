@@ -57,14 +57,16 @@
 		formatIsoDate(extractionDate ?? tileManifest?.manifest_updated ?? null)
 	);
 
+	let manifestSources = $derived(
+		tileManifest?.files?.find((f) => f.asset === 'new_zealand_water_pipes')?.sources ??
+			tileManifest?.files?.[0]?.sources ??
+			[]
+	);
+
 	// Per-(network_id, system_type_id) extracted_at lookup from Kea manifest sources[]
 	let sourceExtractedByKey = $derived.by(() => {
 		const map: Record<string, string> = {};
-		const sources =
-			tileManifest?.files?.find((f) => f.asset === 'new_zealand_water_pipes')?.sources ??
-			tileManifest?.files?.[0]?.sources ??
-			[];
-		for (const src of sources) {
+		for (const src of manifestSources) {
 			if (!src.extracted_at) continue;
 			const key = `${src.network_id}-${src.system_type_id}`;
 			const existing = map[key];
@@ -89,6 +91,20 @@
 	});
 
 	let networkNames = $derived.by(() => {
+		if (manifestSources.length > 0) {
+			const seen: Record<string, boolean> = {};
+			const names: string[] = [];
+			for (const src of manifestSources) {
+				const label = src.network?.trim();
+				if (label && !seen[label]) {
+					seen[label] = true;
+					names.push(label);
+				}
+			}
+			if (names.length > 0) {
+				return names.sort((a, b) => a.localeCompare(b));
+			}
+		}
 		if (!taxonomy?.network_id) return [];
 		return Object.values(taxonomy.network_id)
 			.map((n) => n.label)
