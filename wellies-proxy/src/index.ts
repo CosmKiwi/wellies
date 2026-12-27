@@ -128,6 +128,7 @@ export default {
 		if (hasRange && bodyObject.range) {
 			const { start, end, length } = resolveByteRange(bodyObject.range, bodyObject.size);
 			if (start >= bodyObject.size || length <= 0) {
+				await bodyObject.body?.cancel();
 				headers.set('Content-Range', `bytes */${bodyObject.size}`);
 				return new Response('Range Not Satisfiable', { status: 416, headers });
 			}
