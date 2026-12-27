@@ -21,3 +21,12 @@ Thumbs.db
 # Vite
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
+
+*.parquet
+*.sbuf
+*.sbufpack
+*.sagg
+*.sidx
+tiles/
+/static/new_zealand_water_pipes/
+/static/manifest.json

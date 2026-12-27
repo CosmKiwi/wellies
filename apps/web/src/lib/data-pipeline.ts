@@ -1,92 +1,186 @@
-import { tableFromIPC } from 'apache-arrow';
+// apps/web/src/lib/data-pipeline.ts
+import { tableFromIPC, type Table, type Vector } from 'apache-arrow';
 
 const DATA_HOST = 'https://data.wellies.app';
-let manifestCache: Record<string, any> | null = null;
 
-export async function getManifest() {
-    if (!manifestCache) {
-        const manifestRes = await fetch(`${DATA_HOST}/manifest.json`);
-        manifestCache = await manifestRes.json();
-    }
-    return manifestCache;
+export interface LegacyManifestFileInfo {
+	latest_file?: string;
+	timestamp?: string;
 }
 
-export async function fetchUtilityData(manifestKey: string, isPoint = false) {
-    try {
-        // 1. Fetch Manifest (Only once)
-        if (!manifestCache) {
-            const manifestRes = await fetch(`${DATA_HOST}/manifest.json`);
-            manifestCache = await manifestRes.json();
-        }
+export type LegacyManifest = Record<string, LegacyManifestFileInfo | unknown>;
 
-        const fileInfo = manifestCache?.[manifestKey];
-        if (!fileInfo || !fileInfo.latest_file) {
-            throw new Error(`No manifest entry found for: ${manifestKey}`);
-        }
+export interface UtilityBinaryData {
+	length: number;
+	startIndices?: Uint32Array;
+	attributes: {
+		getPosition?: { value: Float32Array | Float64Array; size: number };
+		getPath?: { value: Float32Array | Float64Array; size: number };
+	};
+	table: Table;
+	years: Int32Array;
+	lengths: Float32Array;
+}
 
-        const fileName = fileInfo.latest_file;
-        console.log(`📥 Downloading ${fileName}...`);
+let manifestPromise: Promise<LegacyManifest> | null = null;
 
-        // 2. Fetch and Decompress Arrow File
-        const res = await fetch(`${DATA_HOST}/${fileName}`);
-        if (!res.ok) throw new Error(`HTTP Error ${res.status}`);
+export function getManifest(): Promise<LegacyManifest> {
+	if (!manifestPromise) {
+		manifestPromise = fetch(`${DATA_HOST}/manifest.json`)
+			.then(async (res) => {
+				if (!res.ok) {
+					throw new Error(`Manifest HTTP Error ${res.status}`);
+				}
+				return (await res.json()) as LegacyManifest;
+			})
+			.catch((err) => {
+				manifestPromise = null;
+				throw err;
+			});
+	}
+	return manifestPromise;
+}
 
-        const ds = new DecompressionStream('gzip');
-        const decompressedStream = res.body!.pipeThrough(ds);
-        const buffer = await new Response(decompressedStream).arrayBuffer();
+function extractCoordinateChunks(coordsCol: Vector): {
+	flatCoords: Float32Array | Float64Array;
+	vertexOffsets: Uint32Array;
+} {
+	const chunks = coordsCol.data;
+	if (!chunks || chunks.length === 0) {
+		throw new Error('Arrow file is missing coordinate chunks');
+	}
 
-        // 3. Parse Arrow IPC
-        const table = tableFromIPC(buffer);
-        const numRows = table.numRows;
+	// Single-chunk zero-copy fast path
+	if (chunks.length === 1) {
+		const leaf = chunks[0];
+		const rawValues = (leaf.values ?? leaf.children?.[0]?.values) as
+			Float32Array | Float64Array | undefined;
+		const pathOffsets = leaf.valueOffsets;
+		if (!rawValues || !pathOffsets) {
+			throw new Error('Arrow file is missing valid coordinate/offset data');
+		}
+		const vertexOffsets = new Uint32Array(pathOffsets.length);
+		for (let i = 0; i < pathOffsets.length; i++) {
+			vertexOffsets[i] = pathOffsets[i] / 2;
+		}
+		return { flatCoords: rawValues, vertexOffsets };
+	}
 
-        // 4. Extract Geometry Columns
-        const coordsCol = table.getChild('coords') || table.getChild('SHAPE') || table.getChild('geometry');
-        if (!coordsCol) throw new Error("Geometry column not found.");
+	// Multi-chunk concatenation path
+	let totalValues = 0;
+	let totalFeatures = 0;
+	let isFloat64 = false;
 
-        let flatCoordsArray: any = null;
-        let pathOffsetsArray: any = null;
+	for (const chunk of chunks) {
+		const vals = (chunk.values ?? chunk.children?.[0]?.values) as
+			Float32Array | Float64Array | undefined;
+		const offs = chunk.valueOffsets;
+		if (!vals || !offs) continue;
+		if (vals instanceof Float64Array) isFloat64 = true;
+		totalValues += vals.length;
+		totalFeatures += offs.length - 1;
+	}
 
-        const leaf = coordsCol.data[0];
-        if (leaf?.values) {
-            flatCoordsArray = leaf.values;
-            pathOffsetsArray = leaf.valueOffsets;
-        } else if (leaf?.children?.[0]) {
-            flatCoordsArray = leaf.children[0].values;
-            pathOffsetsArray = leaf.valueOffsets;
-        }
+	const flatCoords = isFloat64 ? new Float64Array(totalValues) : new Float32Array(totalValues);
+	const vertexOffsets = new Uint32Array(totalFeatures + 1);
 
-        if (!flatCoordsArray || !pathOffsetsArray) {
-            throw new Error("Arrow file is missing valid coordinate/offset data");
-        }
+	let valCursor = 0;
+	let featCursor = 0;
+	for (const chunk of chunks) {
+		const vals = (chunk.values ?? chunk.children?.[0]?.values) as
+			Float32Array | Float64Array | undefined;
+		const offs = chunk.valueOffsets;
+		if (!vals || !offs) continue;
 
-        // 5. Build Binary Data for Deck.gl
-        const vertexOffsets = new Uint32Array(pathOffsetsArray.length);
-        for (let i = 0; i < pathOffsetsArray.length; i++) {
-            vertexOffsets[i] = pathOffsetsArray[i] / 2;
-        }
+		flatCoords.set(vals, valCursor);
+		const vertexBase = valCursor / 2;
+		for (let i = 0; i < offs.length - 1; i++) {
+			vertexOffsets[featCursor++] = vertexBase + offs[i] / 2;
+		}
+		valCursor += vals.length;
+	}
+	vertexOffsets[featCursor] = valCursor / 2;
 
-        const yearCol = table.getChild('install_year') || table.getChild('year');
-        const rawYearValues = yearCol?.data[0]?.values;
+	return { flatCoords, vertexOffsets };
+}
 
-        const binaryData: any = {
-            length: numRows,
-            attributes: {},
-            table: table,
-            years: rawYearValues ? Int32Array.from(rawYearValues as any) : new Int32Array(numRows),
-            lengths: table.getChild('length_m')?.data[0]?.values || new Float32Array(numRows)
-        };
+function extractInt32Column(col: Vector | null, numRows: number): Int32Array {
+	const out = new Int32Array(numRows);
+	if (!col) return out;
+	let offset = 0;
+	for (const chunk of col.data) {
+		const vals = chunk.values as ArrayLike<number> | undefined;
+		if (!vals) continue;
+		for (let i = 0; i < chunk.length && offset < numRows; i++) {
+			out[offset++] = Number(vals[i] ?? 0);
+		}
+	}
+	return out;
+}
 
-        if (isPoint) {
-            binaryData.attributes.getPosition = { value: flatCoordsArray, size: 2 };
-        } else {
-            binaryData.startIndices = vertexOffsets.subarray(0, numRows);
-            binaryData.attributes.getPath = { value: flatCoordsArray, size: 2 };
-        }
+function extractFloat32Column(col: Vector | null, numRows: number): Float32Array {
+	const out = new Float32Array(numRows);
+	if (!col) return out;
+	let offset = 0;
+	for (const chunk of col.data) {
+		const vals = chunk.values as ArrayLike<number> | undefined;
+		if (!vals) continue;
+		for (let i = 0; i < chunk.length && offset < numRows; i++) {
+			out[offset++] = Number(vals[i] ?? 0);
+		}
+	}
+	return out;
+}
 
-        return binaryData;
+export async function fetchUtilityData(
+	manifestKey: string,
+	isPoint = false
+): Promise<UtilityBinaryData | null> {
+	try {
+		const manifest = await getManifest();
+		const fileInfo = manifest?.[manifestKey] as LegacyManifestFileInfo | undefined;
+		if (!fileInfo || !fileInfo.latest_file) {
+			return null;
+		}
 
-    } catch (err) {
-        console.error(`💥 Failed to load ${manifestKey}:`, err);
-        return null;
-    }
+		const fileName = fileInfo.latest_file;
+		const res = await fetch(`${DATA_HOST}/${fileName}`);
+		if (!res.ok) return null;
+
+		const ds = new DecompressionStream('gzip');
+		const decompressedStream = res.body!.pipeThrough(ds);
+		const buffer = await new Response(decompressedStream).arrayBuffer();
+
+		const table = tableFromIPC(buffer);
+		const numRows = table.numRows;
+
+		const coordsCol =
+			table.getChild('coords') || table.getChild('SHAPE') || table.getChild('geometry');
+		if (!coordsCol) throw new Error('Geometry column not found.');
+
+		const { flatCoords, vertexOffsets } = extractCoordinateChunks(coordsCol);
+
+		const yearCol = table.getChild('install_year') || table.getChild('year');
+		const lengthCol = table.getChild('length_m');
+
+		const binaryData: UtilityBinaryData = {
+			length: numRows,
+			attributes: {},
+			table,
+			years: extractInt32Column(yearCol, numRows),
+			lengths: extractFloat32Column(lengthCol, numRows)
+		};
+
+		if (isPoint) {
+			binaryData.attributes.getPosition = { value: flatCoords, size: 2 };
+		} else {
+			binaryData.startIndices = vertexOffsets.subarray(0, numRows);
+			binaryData.attributes.getPath = { value: flatCoords, size: 2 };
+		}
+
+		return binaryData;
+	} catch (err) {
+		console.error(`Failed to load ${manifestKey}:`, err);
+		return null;
+	}
 }
