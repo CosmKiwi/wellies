@@ -69,4 +69,4 @@ jobs:
           if [ ! -d "$OUT_DIR" ]; then
             OUT_DIR="apps/web/build"
           fi
-          bunx wrangler pages deploy "$OUT_DIR" --project-name="$CF_PAGES_PROJECT"
+          bunx wrangler pages deploy "$OUT_DIR" --project-name="$CF_PAGES_PROJECT" --branch=main
