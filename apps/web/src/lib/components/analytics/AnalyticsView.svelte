@@ -197,12 +197,21 @@
 			return bv - av || b.lengthKm - a.lengthKm;
 		});
 
+		const isSplitDecade = activeSplitBy === 'install_decade';
+
 		return sorted.map((row) => {
 			const label = resolveDimensionValueLabel(groupBy, row.key, taxonomy);
 			const subRows =
 				activeSplitBy && row.splits
 					? [...row.splits]
-							.sort((a, b) => b.lengthKm - a.lengthKm)
+							.sort((a, b) => {
+								if (isSplitDecade) {
+									if (a.key === 0) return 1;
+									if (b.key === 0) return -1;
+									return a.key - b.key;
+								}
+								return b.lengthKm - a.lengthKm;
+							})
 							.map((sub) => {
 								const splitLabel = resolveDimensionValueLabel(activeSplitBy, sub.key, taxonomy);
 								return {
