@@ -63,7 +63,22 @@
 			accessorKey: 'label',
 			id: 'label',
 			header: 'Group',
-			enableHiding: false
+			enableHiding: false,
+			sortFn: (rowA, rowB) => {
+				const isDecadeRow =
+					(rowA.depth === 0 && groupBy === 'install_decade') ||
+					(rowA.depth > 0 && splitBy === 'install_decade');
+				if (isDecadeRow) {
+					const aKey = rowA.original.key === 0 ? Number.POSITIVE_INFINITY : rowA.original.key;
+					const bKey = rowB.original.key === 0 ? Number.POSITIVE_INFINITY : rowB.original.key;
+					return aKey - bKey;
+				}
+				const aText =
+					rowA.depth > 0 ? (rowA.original.splitLabel ?? rowA.original.label) : rowA.original.label;
+				const bText =
+					rowB.depth > 0 ? (rowB.original.splitLabel ?? rowB.original.label) : rowB.original.label;
+				return aText.localeCompare(bText);
+			}
 		},
 		{
 			accessorKey: 'assetCount',

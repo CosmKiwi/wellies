@@ -35,6 +35,11 @@
 		hasSplit && metricDef.stackable ? stackMode : 'grouped'
 	);
 
+	function parseDecadeLabel(label: string): number {
+		const n = Number.parseInt(label, 10);
+		return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
+	}
+
 	// Distinct ordered series for legend & consistent colors
 	let seriesNames = $derived.by(() => {
 		const seen: Record<string, boolean> = {};
@@ -44,6 +49,9 @@
 				seen[row.series] = true;
 				out.push(row.series);
 			}
+		}
+		if (splitBy === 'install_decade') {
+			out.sort((a, b) => parseDecadeLabel(a) - parseDecadeLabel(b));
 		}
 		return out;
 	});
@@ -66,8 +74,29 @@
 		return map;
 	});
 
+	let orderedChartData = $derived.by(() => {
+		if (splitBy !== 'install_decade') return data;
+		const orderIndex: Record<string, number> = {};
+		seriesNames.forEach((name, idx) => {
+			orderIndex[name] = idx;
+		});
+		// Preserve category order while ensuring each category's decades stack chronologically
+		const catOrder: Record<string, number> = {};
+		let catIdx = 0;
+		for (const row of data) {
+			if (catOrder[row.category] === undefined) {
+				catOrder[row.category] = catIdx++;
+			}
+		}
+		return [...data].sort(
+			(a, b) =>
+				(catOrder[a.category] ?? 0) - (catOrder[b.category] ?? 0) ||
+				(orderIndex[a.series] ?? 0) - (orderIndex[b.series] ?? 0)
+		);
+	});
+
 	let chartDefinition = $derived.by(() => {
-		const rows = data;
+		const rows = orderedChartData;
 		const isSplit = hasSplit;
 		const mode = effectiveMode;
 		const yLabel = metricDef.axisLabel;
