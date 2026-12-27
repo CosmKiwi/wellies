@@ -80,14 +80,14 @@ bun run proxy:deploy  # Deploy wellies-proxy to Cloudflare Workers
 
 ---
 
-## Release Process (`dev` → `master` + `v*` Tag)
+## Release Process (`dev` → `main` + `v*` Tag)
 
 1. Develop and verify on `dev`:
    ```bash
    bun run check && bun run lint && bun run test && bun run proxy:test && bun run build
    ```
-2. Merge `dev` → `master` (Cloudflare Pages automatic Git deploys are disabled so merging to `master` never touches live `wellies.app`).
-3. Create and push a version tag `vX.Y.Z` (or publish a GitHub Release targeting `master`):
+2. Merge `dev` → `main` (Cloudflare Pages automatic Git deploys are disabled so merging to `main` never touches live `wellies.app`).
+3. Create and push a version tag `vX.Y.Z` (or publish a GitHub Release targeting `main`):
    - Triggers `.github/workflows/release.yml` to verify, build `apps/web/build`, deploy `wellies-proxy`, and upload `apps/web/build` directly to Cloudflare Pages (`CF_PAGES_PROJECT`).
 4. Post-release smoke check:
    - `https://wellies.app/` (map loads, address search works, Analytics & Info modal render)

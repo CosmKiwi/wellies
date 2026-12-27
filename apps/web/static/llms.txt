@@ -7,11 +7,11 @@
 - **Source Repository:** https://github.com/CosmKiwi/wellies
 - **Companion Spatial ETL (`kea`):** https://github.com/CosmKiwi/kea
 - **Repository Docs (Raw Markdown):**
-  - README: https://raw.githubusercontent.com/CosmKiwi/wellies/master/README.md
-  - Architecture: https://raw.githubusercontent.com/CosmKiwi/wellies/master/ARCHITECTURE.md
-  - Roadmap: https://raw.githubusercontent.com/CosmKiwi/wellies/master/ROADMAP.md
-  - Agents Guide: https://raw.githubusercontent.com/CosmKiwi/wellies/master/AGENTS.md
-  - Third-Party Notices: https://raw.githubusercontent.com/CosmKiwi/wellies/master/THIRD_PARTY_NOTICES.md
+  - README: https://raw.githubusercontent.com/CosmKiwi/wellies/main/README.md
+  - Architecture: https://raw.githubusercontent.com/CosmKiwi/wellies/main/ARCHITECTURE.md
+  - Roadmap: https://raw.githubusercontent.com/CosmKiwi/wellies/main/ROADMAP.md
+  - Agents Guide: https://raw.githubusercontent.com/CosmKiwi/wellies/main/AGENTS.md
+  - Third-Party Notices: https://raw.githubusercontent.com/CosmKiwi/wellies/main/THIRD_PARTY_NOTICES.md
 
 ---
 
