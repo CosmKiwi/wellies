@@ -31,7 +31,7 @@ Scaling Wellies to a national multi-council platform (26 NZ councils, 2.84M+ pip
 
 - [ ] Move Wellies' NZ 3-waters `configs/` into this repo and automate periodic R2 refreshes via a `wellies` GitHub Action running the published **`@cosmkiwi/kea`** CLI (`bunx @cosmkiwi/kea run --config wellies_r2_sync`, triggered on schedule by `cf-gh-cron`).
 - [ ] Expand coverage from 26 → 40+ New Zealand councils via the `kea` Auto-Builder pipeline.
-- [ ] Align schemas and analytics to **Water NZ Infrastructure Metadata Framework (IMF) v0.4** (`WNZ-IMF-AIR` / `3WADS v4.0`) with 9-state Basis of Record provenance and a 5-gate mandatory binary acceptance scorecard.
+- [ ] Align schemas and analytics to **Water NZ Infrastructure Metadata Framework (IMF) v0.4** (`WNZ-IMF-AIR` / `3WADS v4.0`) with 9-state Basis of Record provenance, a 5-gate mandatory binary acceptance scorecard, and lazy-loaded **`lineage_<hash>.json`** provenance inspection (clickable upstream endpoint, layer, active filters, and per-field transformation lineage inside the Info / Source Freshness modal).
 - [ ] Shareable deep-link URLs preserving viewport, selected network/filters, pinned pipe/address, and active Analytics slice.
 - [ ] Zoom-to-network extents when selecting a council scope.
 
