@@ -1,7 +1,7 @@
 <!-- apps/web/src/lib/components/Map.svelte -->
 <script lang="ts">
 	import { Deck, FlyToInterpolator, type Layer, type PickingInfo } from '@deck.gl/core';
-	import { PathLayer, ScatterplotLayer } from '@deck.gl/layers';
+	import { BitmapLayer, PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 	import { TileLayer } from '@deck.gl/geo-layers';
 	import {
 		DataFilterExtension,
@@ -34,8 +34,9 @@
 		type TileTaxonomy
 	} from '$lib/loaders/tileMetadata';
 	import { loadSpatialGridIndex, type SpatialGridIndex } from '$lib/loaders/spatialGrid';
+	import type { BasemapStyle } from '$lib/loaders/basemaps';
 	import type { ResolvedAddress } from '@cosmkiwi/nz-address-svelte';
-	import { Search, MapPin, X } from '@lucide/svelte';
+	import { Search, MapPin, X, Moon, Satellite } from '@lucide/svelte';
 	import MapTooltip, {
 		type LeakTooltipData,
 		type PipeTooltipData
@@ -114,6 +115,9 @@
 		tileManifest = null,
 		jobStatusData = null,
 		selectedAddress = null,
+		basemap = $bindable<BasemapStyle>('dark'),
+		linzAerialUrl = null,
+		gpuBackend = $bindable<string | null>(null),
 		isLocating = $bindable(false),
 		isInspectorOpen = $bindable(false),
 		hasInspectorSelection = $bindable(false),
@@ -132,6 +136,9 @@
 		tileManifest?: WelliesManifest | null;
 		jobStatusData?: UtilityBinaryData | null;
 		selectedAddress?: ResolvedAddress | null;
+		basemap?: BasemapStyle;
+		linzAerialUrl?: string | null;
+		gpuBackend?: string | null;
 		isLocating?: boolean;
 		isInspectorOpen?: boolean;
 		hasInspectorSelection?: boolean;
@@ -312,6 +319,7 @@
 
 	let pickRafId: number | null = null;
 	let pendingPointer: { x: number; y: number } | null = null;
+	let pickSeq = 0;
 
 	onMount(async () => {
 		syncChannel = createInspectorSyncChannel();
@@ -446,6 +454,7 @@
 			filterKey: string;
 			unknownMidYear: number;
 			showUnknown: boolean;
+			isAerial: boolean;
 			sysColors: Record<number, [number, number, number, number]>;
 			hierMap: Record<number, HierarchyLod>;
 		}
@@ -489,12 +498,13 @@
 					rgba = opts.sysColors[sys] || [59, 130, 246, 220];
 				}
 
+				const alpha = opts.isAerial ? 255 : rgba[3];
 				for (let v = vStart; v < vEnd; v++) {
 					const idx = v * 4;
 					colors[idx] = rgba[0];
 					colors[idx + 1] = rgba[1];
 					colors[idx + 2] = rgba[2];
-					colors[idx + 3] = rgba[3];
+					colors[idx + 3] = alpha;
 				}
 			}
 			cache.vertexColors = colors;
@@ -767,14 +777,20 @@
 		return null;
 	}
 
-	function runPick(x: number, y: number) {
+	async function runPick(x: number, y: number) {
 		if (!deck) return;
+		const seq = ++pickSeq;
 
-		const info = deck.pickObject({ x, y, radius: 6 }) as TilePickingInfo | null;
-		const next = buildTooltipFromPick(info, x, y);
-		isHoveringFeature = next !== null;
-		if (!pinnedTooltip) {
-			hoverTooltip = next;
+		try {
+			const info = (await deck.pickObjectAsync({ x, y, radius: 6 })) as TilePickingInfo | null;
+			if (seq !== pickSeq) return;
+			const next = buildTooltipFromPick(info, x, y);
+			isHoveringFeature = next !== null;
+			if (!pinnedTooltip) {
+				hoverTooltip = next;
+			}
+		} catch {
+			// Ignore transient pick errors during device init or teardown
 		}
 	}
 
@@ -861,7 +877,7 @@
 			pickRafId = requestAnimationFrame(() => {
 				pickRafId = null;
 				if (pendingPointer) {
-					runPick(pendingPointer.x, pendingPointer.y);
+					void runPick(pendingPointer.x, pendingPointer.y);
 					pendingPointer = null;
 				}
 			});
@@ -869,6 +885,7 @@
 	}
 
 	function onPointerLeave() {
+		pickSeq += 1;
 		pendingPointer = null;
 		if (pickRafId !== null) {
 			cancelAnimationFrame(pickRafId);
@@ -890,8 +907,16 @@
 			zoom: initialViewState.zoom
 		});
 
+		const forceWebGL =
+			typeof window !== 'undefined' &&
+			new URLSearchParams(window.location.search).get('renderer') === 'webgl';
+
 		deck = new Deck({
 			canvas,
+			...(forceWebGL ? { deviceProps: { type: 'webgl' as const } } : {}),
+			onDeviceInitialized: (device) => {
+				gpuBackend = device.type;
+			},
 			initialViewState,
 			controller: true,
 			touchAction: 'none',
@@ -947,6 +972,35 @@
 
 		const activeLayers: Layer[] = [];
 		const currentActiveZoom = activeZoom;
+		const isAerial = basemap === 'aerial' && Boolean(linzAerialUrl);
+
+		if (isAerial && linzAerialUrl) {
+			activeLayers.push(
+				new TileLayer<ImageBitmap>({
+					id: 'basemap-linz-aerial',
+					data: linzAerialUrl,
+					minZoom: 0,
+					maxZoom: 21,
+					tileSize: 256,
+					extent: [165, -48, 179.5, -34],
+					lodStrategy: 'coverage',
+					refinementStrategy: 'best-available',
+					pickable: false,
+					renderSubLayers: (props) => {
+						const { data, ...restProps } = props;
+						if (!data) return null;
+						const [[west, south], [east, north]] = props.tile.boundingBox;
+						return new BitmapLayer(restProps, {
+							id: `${props.id}-bitmap`,
+							data: undefined,
+							image: data,
+							bounds: [west, south, east, north],
+							opacity: 0.82
+						});
+					}
+				})
+			);
+		}
 
 		if (tileMeta && gridIndex && packClient) {
 			const meta = tileMeta;
@@ -961,7 +1015,7 @@
 			const hierSelKey = Array.from(selectedHierarchies).sort().join(',');
 			const matKey = Array.from(selectedMaterialCategories).sort().join(',');
 
-			const colorKey = `${colorMode}|${JSON.stringify(sysColors)}`;
+			const colorKey = `${colorMode}|${isAerial ? 'aerial' : 'dark'}|${JSON.stringify(sysColors)}`;
 			const hierKey = JSON.stringify(hierMap);
 			const filterKey = `${currentActiveZoom}|${netKey}|${sysKey}|${hierSelKey}|${matKey}|${showUnknown}|${hierKey}`;
 			const unknownMidYear = (yearRange[0] + yearRange[1]) / 2;
@@ -980,6 +1034,7 @@
 					tileSize: 512,
 					debounceTime: 80,
 					opacity: pipeLayerOpacity,
+					lodStrategy: 'coverage',
 					refinementStrategy: 'best-available',
 					pickable: true,
 					autoHighlight: true,
@@ -1015,6 +1070,7 @@
 							filterKey,
 							unknownMidYear,
 							showUnknown,
+							isAerial,
 							sysColors,
 							hierMap
 						});
@@ -1038,9 +1094,11 @@
 							id: `${props.id}-path`,
 							data: layerData,
 							widthUnits: dp.widthUnits,
-							widthMinPixels: dp.widthMinPixels,
+							widthScale: isAerial ? 1.25 : 1,
+							widthMinPixels: isAerial ? Math.max(dp.widthMinPixels, 1.8) : dp.widthMinPixels,
 							capRounded: dp.capRounded,
 							jointRounded: dp.jointRounded,
+							antialiasing: true,
 							pickable: true,
 							autoHighlight: true,
 							highlightColor: dp.highlightColor,
@@ -1071,7 +1129,8 @@
 							yearRange[0],
 							yearRange[1],
 							dp,
-							pipeLayerOpacity
+							pipeLayerOpacity,
+							isAerial
 						]
 					}
 				})
@@ -1148,6 +1207,7 @@
 							widthUnits: 'pixels',
 							capRounded: false,
 							jointRounded: true,
+							antialiasing: true,
 							pickable: false
 						}),
 						new PathLayer<{ path: [number, number][] }>({
@@ -1159,6 +1219,7 @@
 							widthUnits: 'pixels',
 							capRounded: true,
 							jointRounded: true,
+							antialiasing: true,
 							pickable: false
 						})
 					);
@@ -1200,6 +1261,7 @@
 									widthUnits: 'pixels',
 									capRounded: false,
 									jointRounded: true,
+									antialiasing: true,
 									pickable: false
 								}),
 								new PathLayer<{ path: [number, number][] }>({
@@ -1211,6 +1273,7 @@
 									widthUnits: 'pixels',
 									capRounded: true,
 									jointRounded: true,
+									antialiasing: true,
 									pickable: false
 								})
 							);
@@ -1244,6 +1307,7 @@
 						widthUnits: 'pixels',
 						capRounded: true,
 						jointRounded: true,
+						antialiasing: true,
 						pickable: false
 					}),
 					new PathLayer<{ path: [number, number][] }>({
@@ -1255,6 +1319,7 @@
 						widthUnits: 'pixels',
 						capRounded: true,
 						jointRounded: true,
+						antialiasing: true,
 						pickable: false
 					}),
 					new PathLayer<{ path: [number, number][] }>({
@@ -1266,6 +1331,7 @@
 						widthUnits: 'pixels',
 						capRounded: true,
 						jointRounded: true,
+						antialiasing: true,
 						pickable: false
 					})
 				);
@@ -1381,8 +1447,14 @@
 	}}
 />
 
-<div class="relative h-full w-full overflow-hidden bg-slate-900 select-none">
-	<div bind:this={mapContainer} class="pointer-events-none absolute inset-0 h-full w-full"></div>
+<div class="relative h-full w-full overflow-hidden bg-slate-950 select-none">
+	<div
+		bind:this={mapContainer}
+		class="pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-200 {basemap ===
+			'aerial' && linzAerialUrl
+			? 'opacity-0'
+			: 'opacity-100'}"
+	></div>
 
 	<canvas
 		bind:this={canvas}
@@ -1477,6 +1549,63 @@
 		</div>
 	{/if}
 
+	{#if linzAerialUrl}
+		<!-- Mobile Basemap Style Toggle (top-left, clear of bottom sheet & top-right HUD) -->
+		<div
+			class="absolute top-4 left-4 z-20 flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-950/80 p-1 shadow-2xl backdrop-blur-xl sm:hidden"
+			role="group"
+			aria-label="Map style"
+		>
+			<button
+				type="button"
+				onclick={() => (basemap = 'dark')}
+				class={[
+					'flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition-all',
+					basemap === 'dark'
+						? 'bg-slate-800 text-white shadow-sm'
+						: 'text-slate-400 hover:text-slate-200'
+				]}
+				title="Dark basemap"
+			>
+				<Moon class="h-3.5 w-3.5" />
+				<span>Dark</span>
+			</button>
+			<button
+				type="button"
+				onclick={() => (basemap = 'aerial')}
+				class={[
+					'flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition-all',
+					basemap === 'aerial'
+						? 'bg-blue-600 text-white shadow-sm shadow-blue-500/30'
+						: 'text-slate-400 hover:text-slate-200'
+				]}
+				title="LINZ Aerial Satellite imagery (CC BY 4.0)"
+			>
+				<Satellite class="h-3.5 w-3.5" />
+				<span>Aerial</span>
+			</button>
+		</div>
+	{/if}
+
+	{#if basemap === 'aerial' && linzAerialUrl}
+		<div
+			class={[
+				'absolute bottom-2 z-20 hidden rounded-md border border-slate-800/80 bg-slate-950/75 px-2 py-0.5 text-[10px] text-slate-300 backdrop-blur-md sm:block',
+				isInspectorResizing ? '' : 'transition-all duration-200'
+			]}
+			style="right: {isInspectorOpen ? inspectorWidth + 28 : 24}px;"
+		>
+			Imagery ©
+			<a
+				href="https://basemaps.linz.govt.nz/"
+				target="_blank"
+				rel="noreferrer"
+				class="text-sky-400 hover:underline">LINZ</a
+			>
+			(CC BY 4.0)
+		</div>
+	{/if}
+
 	<div
 		class={[
 			'absolute bottom-12 z-20 hidden items-center gap-3 sm:flex',
@@ -1484,6 +1613,43 @@
 		]}
 		style="right: {isInspectorOpen ? inspectorWidth + 28 : 24}px;"
 	>
+		{#if linzAerialUrl}
+			<div
+				class="flex items-center gap-1 rounded-full border border-slate-800 bg-slate-900/85 p-1 shadow-2xl backdrop-blur-xl"
+				role="group"
+				aria-label="Map style"
+			>
+				<button
+					type="button"
+					onclick={() => (basemap = 'dark')}
+					class={[
+						'flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold transition-all',
+						basemap === 'dark'
+							? 'bg-slate-800 text-white shadow-sm'
+							: 'text-slate-400 hover:text-slate-200'
+					]}
+					title="Dark vector basemap"
+				>
+					<Moon class="h-3.5 w-3.5" />
+					<span>Dark</span>
+				</button>
+				<button
+					type="button"
+					onclick={() => (basemap = 'aerial')}
+					class={[
+						'flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold transition-all',
+						basemap === 'aerial'
+							? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
+							: 'text-slate-400 hover:text-slate-200'
+					]}
+					title="LINZ Aerial Satellite imagery (CC BY 4.0)"
+				>
+					<Satellite class="h-3.5 w-3.5" />
+					<span>Aerial</span>
+				</button>
+			</div>
+		{/if}
+
 		<button
 			type="button"
 			onclick={() => onOpenSearch?.()}

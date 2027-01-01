@@ -12,6 +12,7 @@
 		cube?: SpatialAggregateCube | null;
 		taxonomy?: TileTaxonomy | null;
 		extractionDate?: string | null;
+		gpuBackend?: string | null;
 	}
 
 	let {
@@ -20,7 +21,8 @@
 		tileManifest = null,
 		cube = null,
 		taxonomy = null,
-		extractionDate = null
+		extractionDate = null,
+		gpuBackend = null
 	}: Props = $props();
 
 	function formatYmd(ymd: number | null, fallbackYear: number | null): string {
@@ -230,7 +232,15 @@
 								>.
 							</li>
 							<li>
-								<strong class="text-slate-300">Basemaps:</strong> ©
+								<strong class="text-slate-300">Basemaps:</strong> Aerial satellite imagery ©
+								<a
+									href="https://basemaps.linz.govt.nz/"
+									target="_blank"
+									rel="noreferrer"
+									class="text-blue-400 hover:underline"
+									>Toitū Te Whenua Land Information New Zealand (LINZ)</a
+								>
+								(CC BY 4.0); Dark map ©
 								<a
 									href="https://www.openstreetmap.org/copyright"
 									target="_blank"
@@ -354,7 +364,13 @@
 							System Architecture
 						</h3>
 						<div class="grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] text-slate-400">
-							<div><span class="text-slate-300">Visuals:</span> WebGL & MapLibre</div>
+							<div>
+								<span class="text-slate-300">Visuals:</span> Deck.gl 10 ({gpuBackend === 'webgpu'
+									? 'WebGPU'
+									: gpuBackend === 'webgl'
+										? 'WebGL2'
+										: 'WebGPU / WebGL2'}) & MapLibre
+							</div>
 							<div><span class="text-slate-300">Pipeline:</span> Kea (@cosmkiwi/bun-polars)</div>
 							<div>
 								<span class="text-slate-300">Tile Format:</span> .sbufpack / .sbuf v3 & .sidx

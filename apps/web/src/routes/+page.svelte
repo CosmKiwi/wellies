@@ -19,6 +19,7 @@
 		type InspectorSyncMessage
 	} from '$lib/inspector-sync';
 	import type { ActiveNetworkHighlight, CohortOptions } from '$lib/loaders/cohortTrace';
+	import { resolveBasemapAvailability, type BasemapStyle } from '$lib/loaders/basemaps';
 	import { loadTileManifest, type WelliesManifest } from '$lib/loaders/manifest';
 	import { fetchAggregateCube, type SpatialAggregateCube } from '$lib/loaders/sagg';
 	import {
@@ -67,6 +68,9 @@
 	let showDisclaimer = $state(false);
 	let showAddressSearch = $state(false);
 	let selectedAddress = $state<ResolvedAddress | null>(null);
+	let basemap = $state<BasemapStyle>('dark');
+	let linzAerialUrl = $state<string | null>(null);
+	let gpuBackend = $state<string | null>(null);
 	let isLocating = $state(false);
 	let isInspectorOpen = $state(false);
 	let hasInspectorSelection = $state(false);
@@ -166,16 +170,28 @@
 
 		void (async () => {
 			try {
-				const [cubeInstance, meta, loadedManifest] = await Promise.all([
+				const [cubeInstance, meta, loadedManifest, basemapAvail] = await Promise.all([
 					fetchAggregateCube('new_zealand_water_pipes'),
 					loadTileMetadata('new_zealand_water_pipes'),
-					loadTileManifest().catch(() => null)
+					loadTileManifest().catch(() => null),
+					resolveBasemapAvailability()
 				]);
 				cube = cubeInstance;
 				tileMeta = meta;
 				taxonomy = meta.taxonomy;
 				tileManifest = loadedManifest;
 				extractionDate = loadedManifest?.manifest_updated ?? null;
+				linzAerialUrl = basemapAvail.linzAerialUrl;
+				if (basemapAvail.linzAerial) {
+					try {
+						const saved = localStorage.getItem('wellies:basemap');
+						if (saved === 'aerial' || saved === 'dark') {
+							basemap = saved;
+						}
+					} catch {
+						// Ignore storage errors
+					}
+				}
 				loadError = null;
 			} catch (err) {
 				console.error('Failed to initialize engine artifacts:', err);
@@ -183,6 +199,15 @@
 					err instanceof Error ? err.message : 'Unable to load spatial infrastructure data.';
 			}
 		})();
+	});
+
+	$effect(() => {
+		if (!linzAerialUrl) return;
+		try {
+			localStorage.setItem('wellies:basemap', basemap);
+		} catch {
+			// Ignore storage errors
+		}
 	});
 </script>
 
@@ -349,6 +374,9 @@
 				{tileManifest}
 				{jobStatusData}
 				{selectedAddress}
+				bind:basemap
+				{linzAerialUrl}
+				bind:gpuBackend
 				bind:isLocating
 				bind:isInspectorOpen
 				bind:hasInspectorSelection
@@ -379,6 +407,7 @@
 			{cube}
 			{taxonomy}
 			{extractionDate}
+			{gpuBackend}
 		/>
 	</div>
 {/if}
