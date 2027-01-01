@@ -10,8 +10,9 @@
     },
     "apps/web": {
       "name": "web",
-      "version": "0.0.1",
+      "version": "0.2.0",
       "dependencies": {
+        "@cosmkiwi/edge-spatial-wasm": "^0.3.1",
         "@cosmkiwi/nz-address-svelte": "^0.4.4",
         "@deck.gl/core": "^9.4.3",
         "@deck.gl/extensions": "^9.4.3",
@@ -92,6 +93,8 @@
     "@cosmkiwi/anz-address": ["@cosmkiwi/anz-address@0.4.4", "", {}, "sha512-wvqT9x0Vj6s0vZpZ+GSofPp36bCCTLfLKceNxg4CBhW7jpD3TBqkvKjkGD0Xitoh7SqMRODsoSyDJgbYMcGYMg=="],
 
     "@cosmkiwi/anz-address-svelte": ["@cosmkiwi/anz-address-svelte@0.4.4", "", { "dependencies": { "@cosmkiwi/anz-address": "^0.4.4" }, "peerDependencies": { "svelte": "^5.0.0" } }, "sha512-AOIFNOv2wLly06jtAZceTaoBTofwPjTNkMHvhAtIeo5IeMqrJHekpEhj8SMoB6QoF63NZVTsgZ04VuE2Ri1kpA=="],
+
+    "@cosmkiwi/edge-spatial-wasm": ["@cosmkiwi/edge-spatial-wasm@0.3.1", "", {}, "sha512-hMsvHDhC1hoGkmfbUsm9e2pr6GUlRQGo7yYe2zWJLYRCKx1/HCaLTSkTLBst/4Ecm79vOXsXt6bTWOUctaB3hA=="],
 
     "@cosmkiwi/nz-address-svelte": ["@cosmkiwi/nz-address-svelte@0.4.4", "", { "dependencies": { "@cosmkiwi/anz-address-svelte": "^0.4.4" }, "peerDependencies": { "svelte": "^5.0.0" } }, "sha512-gh1dWP5uGRJ6TjJS5ihXXO7je6EQRP+RGDZ0kb2eDZTEio0QvnjfTtEhVPgYmf3R2o4u8C15EzOsh5cv6PlnqQ=="],
 
