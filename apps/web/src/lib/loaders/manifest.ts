@@ -1,5 +1,18 @@
 // apps/web/src/lib/loaders/manifest.ts
 
+export interface ManifestGraphEntry {
+	file: string;
+	partition: {
+		network_id: number;
+		system_type: number;
+	};
+	directed: boolean;
+	segment_id_base: number;
+	segment_count: number;
+	node_count: number;
+	edge_count: number;
+}
+
 export interface TileArtifacts {
 	archive: string;
 	schema: string;
@@ -7,6 +20,9 @@ export interface TileArtifacts {
 	aggregates: string;
 	aggregates_meta: string;
 	grid: string;
+	lineage?: string;
+	segments_parquet?: string;
+	graphs?: ManifestGraphEntry[];
 }
 
 export interface ManifestSourceEntry {

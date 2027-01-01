@@ -13,7 +13,19 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { CURRENT_YEAR, MAX_INSTALL_YEAR, MIN_INSTALL_YEAR } from '$lib/constants';
 	import type { UtilityBinaryData } from '$lib/data-pipeline';
-	import { getAssetManifestEntry, resolveArtifactUrl } from '$lib/loaders/manifest';
+	import {
+		getAssetManifestEntry,
+		resolveArtifactUrl,
+		type WelliesManifest
+	} from '$lib/loaders/manifest';
+	import { findPartitionGraphEntry, PartitionGraphCache } from '$lib/loaders/graphLoader';
+	import {
+		indexLoadedTileSegments,
+		runCohortSelection,
+		runGravityTrace,
+		type ActiveNetworkHighlight,
+		type CohortOptions
+	} from '$lib/loaders/cohortTrace';
 	import type { ParsedSbufTile } from '$lib/loaders/sbuf';
 	import { SbufPackClient } from '$lib/loaders/sbufpack';
 	import {
@@ -28,7 +40,13 @@
 		type LeakTooltipData,
 		type PipeTooltipData
 	} from '$lib/components/MapTooltip.svelte';
-	import { onMount } from 'svelte';
+	import InspectorPanel from '$lib/components/InspectorPanel.svelte';
+	import {
+		buildInspectorSnapshot,
+		createInspectorSyncChannel,
+		type InspectorSyncMessage
+	} from '$lib/inspector-sync';
+	import { onDestroy, onMount } from 'svelte';
 
 	interface SelectedPipeHighlight {
 		path: [number, number][];
@@ -93,9 +111,12 @@
 		showLeaks = true,
 		colorMode = 'default',
 		taxonomy = null,
+		tileManifest = null,
 		jobStatusData = null,
 		selectedAddress = null,
 		isLocating = $bindable(false),
+		isInspectorOpen = $bindable(false),
+		hasInspectorSelection = $bindable(false),
 		onOpenSearch,
 		onClearAddress
 	}: {
@@ -108,9 +129,12 @@
 		showLeaks?: boolean;
 		colorMode?: string;
 		taxonomy?: TileTaxonomy | null;
+		tileManifest?: WelliesManifest | null;
 		jobStatusData?: UtilityBinaryData | null;
 		selectedAddress?: ResolvedAddress | null;
 		isLocating?: boolean;
+		isInspectorOpen?: boolean;
+		hasInspectorSelection?: boolean;
 		onOpenSearch?: () => void;
 		onClearAddress?: () => void;
 	} = $props();
@@ -128,7 +152,150 @@
 	let locationErrorTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const tileCache = new WeakMap<ParsedSbufTile, TileAttributeCache>();
-	const layerTileMap: Record<string, ParsedSbufTile> = {};
+	const layerTileMap: Record<string, { tile: ParsedSbufTile; z: number }> = {};
+	const sublayerToTileKey: Record<string, string> = {};
+	const graphCache = new PartitionGraphCache({ maxEntries: 2 });
+
+	let activeHighlight = $state<ActiveNetworkHighlight | null>(null);
+	let hoveredCohortSegmentId = $state<number | null>(null);
+	let cohortOptions = $state<CohortOptions>({
+		sameMaterial: true,
+		yearTolerance: 2,
+		diameterTolerance: 'any',
+		includeLaterals: false
+	});
+	let isLoadingGraph = $state(false);
+	let graphError = $state<string | null>(null);
+	let tileLoadVersion = $state(0);
+	let inspectorWidth = $state(368);
+	let isInspectorResizing = $state(false);
+	let syncChannel: BroadcastChannel | null = null;
+	let isPopoutOpen = $state(false);
+
+	onDestroy(() => {
+		graphCache.clear();
+		syncChannel?.close();
+		syncChannel = null;
+	});
+
+	export function clearNetworkHighlight() {
+		activeHighlight = null;
+		hoveredCohortSegmentId = null;
+		graphError = null;
+		pinnedTooltip = null;
+	}
+
+	$effect(() => {
+		hasInspectorSelection = pinnedTooltip?.type === 'pipe' || activeHighlight !== null;
+	});
+
+	let pinnedGraphEntry = $derived.by(() => {
+		if (!pinnedTooltip || pinnedTooltip.type !== 'pipe') return null;
+		return findPartitionGraphEntry(
+			tileManifest,
+			pinnedTooltip.data.netId,
+			pinnedTooltip.data.sysId
+		);
+	});
+
+	async function executeCohortSelection(opts: CohortOptions = cohortOptions) {
+		if (!pinnedTooltip || pinnedTooltip.type !== 'pipe') return;
+		const pipe = pinnedTooltip.data;
+		const entry = findPartitionGraphEntry(tileManifest, pipe.netId, pipe.sysId);
+		if (!entry || pipe.segmentId <= 0) return;
+
+		isLoadingGraph = true;
+		graphError = null;
+		try {
+			const loaded = await graphCache.getOrLoad(entry);
+			// Sort highest-zoom tiles first so sharpest attributes win when indexing
+			const sortedTiles = Object.values(layerTileMap)
+				.sort((a, b) => b.z - a.z)
+				.map((e) => e.tile);
+			const segMap = indexLoadedTileSegments(sortedTiles, pipe.netId, pipe.sysId);
+			activeHighlight = runCohortSelection(loaded, pipe.segmentId, segMap, opts, {
+				segmentId: pipe.segmentId,
+				assetId: pipe.assetId,
+				materialType: pipe.matTypeId,
+				materialCategory: pipe.matCatId,
+				materialRaw: pipe.matRaw,
+				installYear: pipe.yr,
+				networkHierarchy: pipe.hierId,
+				diameterMm: pipe.diam,
+				lengthM: pipe.lengthM,
+				expectedLife: pipe.expectedLife,
+				replacementCost: pipe.replacementCost,
+				currentValue: pipe.currentValue,
+				featureCount: 1
+			});
+		} catch (err) {
+			graphError = err instanceof Error ? err.message : 'Failed to load network graph.';
+		} finally {
+			isLoadingGraph = false;
+		}
+	}
+
+	async function executeGravityTrace(direction: 'upstream' | 'downstream') {
+		if (!pinnedTooltip || pinnedTooltip.type !== 'pipe') return;
+		const pipe = pinnedTooltip.data;
+		const entry = findPartitionGraphEntry(tileManifest, pipe.netId, pipe.sysId);
+		if (!entry || !entry.directed || pipe.segmentId <= 0) return;
+
+		isLoadingGraph = true;
+		graphError = null;
+		try {
+			const loaded = await graphCache.getOrLoad(entry);
+			activeHighlight = runGravityTrace(loaded, pipe.segmentId, direction);
+		} catch (err) {
+			graphError = err instanceof Error ? err.message : 'Failed to run gravity trace.';
+		} finally {
+			isLoadingGraph = false;
+		}
+	}
+
+	function handleChangeCohortOptions(next: CohortOptions) {
+		cohortOptions = next;
+		if (activeHighlight?.mode === 'cohort') {
+			void executeCohortSelection(next);
+		}
+	}
+
+	function broadcastInspectorState() {
+		if (!syncChannel) return;
+		const payload = buildInspectorSnapshot({
+			pipe: pinnedTooltip?.type === 'pipe' ? pinnedTooltip.data : null,
+			highlight: activeHighlight,
+			taxonomy,
+			hasPartitionGraph: pinnedGraphEntry !== null,
+			isDirectedGraph: pinnedGraphEntry?.directed ?? false,
+			isLoadingGraph,
+			graphError,
+			cohortOptions
+		});
+		syncChannel.postMessage({ type: 'state', payload } satisfies InspectorSyncMessage);
+	}
+
+	function handlePopOutInspector() {
+		const url = `${window.location.origin}${window.location.pathname}?popout=inspector`;
+		const popout = window.open(url, 'wellies-inspector', 'width=440,height=860');
+		if (popout) {
+			isPopoutOpen = true;
+			isInspectorOpen = false;
+			popout.focus();
+		}
+	}
+
+	$effect(() => {
+		// Track all inspector state dependencies and push live updates to any popped-out window
+		void pinnedTooltip;
+		void activeHighlight;
+		void taxonomy;
+		void pinnedGraphEntry;
+		void isLoadingGraph;
+		void graphError;
+		void cohortOptions;
+		broadcastInspectorState();
+	});
 
 	let initialViewState = {
 		longitude: 174.7762,
@@ -141,13 +308,48 @@
 	let activeZoom = $state(Math.floor(initialViewState.zoom));
 	let hoverTooltip = $state<TooltipState | null>(null);
 	let pinnedTooltip = $state<PinnedTooltipState | null>(null);
-	let activeTooltip = $derived<TooltipState | null>(pinnedTooltip ?? hoverTooltip);
 	let isHoveringFeature = $state(false);
 
 	let pickRafId: number | null = null;
 	let pendingPointer: { x: number; y: number } | null = null;
 
 	onMount(async () => {
+		syncChannel = createInspectorSyncChannel();
+		if (syncChannel) {
+			syncChannel.onmessage = (event: MessageEvent<InspectorSyncMessage>) => {
+				const msg = event.data;
+				if (!msg || typeof msg !== 'object') return;
+				switch (msg.type) {
+					case 'request_state':
+						isPopoutOpen = true;
+						broadcastInspectorState();
+						break;
+					case 'select_cohort':
+						void executeCohortSelection();
+						break;
+					case 'trace_upstream':
+						void executeGravityTrace('upstream');
+						break;
+					case 'trace_downstream':
+						void executeGravityTrace('downstream');
+						break;
+					case 'change_cohort_options':
+						handleChangeCohortOptions(msg.options);
+						break;
+					case 'hover_segment':
+						hoveredCohortSegmentId = msg.segmentId;
+						break;
+					case 'clear_selection':
+						clearNetworkHighlight();
+						break;
+					case 'popout_closed':
+						isPopoutOpen = false;
+						hoveredCohortSegmentId = null;
+						break;
+				}
+			};
+		}
+
 		try {
 			const entry = await getAssetManifestEntry('new_zealand_water_pipes');
 			const pack = new SbufPackClient(resolveArtifactUrl(entry.artifacts.archive));
@@ -479,7 +681,8 @@
 			}
 		}
 
-		const sbuf = info.tile?.data ?? layerTileMap[info.layer.id];
+		const tileKey = sublayerToTileKey[info.layer.id];
+		const sbuf = info.tile?.data ?? (tileKey ? layerTileMap[tileKey]?.tile : undefined);
 		if (sbuf) {
 			const idx = info.index;
 			const sysId = sbuf.getUint8(idx, 'system_type');
@@ -496,6 +699,7 @@
 			const currentValue = sbuf.getUint32(idx, 'current_value');
 			const replacementCost = sbuf.getUint32(idx, 'replacement_cost');
 			const expectedLife = sbuf.getUint8(idx, 'expected_life');
+			const segmentId = sbuf.getUint32(idx, 'segment_id');
 
 			let remainingLife: number | null = null;
 			if (yr > 0 && expectedLife > 0) {
@@ -530,6 +734,11 @@
 				type: 'pipe',
 				data: {
 					sysId,
+					netId,
+					hierId,
+					matCatId,
+					matTypeId,
+					segmentId,
 					sysName,
 					netName,
 					hierName,
@@ -574,14 +783,22 @@
 		if (!picked) {
 			pinnedTooltip = null;
 			hoverTooltip = null;
+			activeHighlight = null;
+			graphError = null;
 			return;
 		}
 
 		// Toggle off if clicking the currently pinned feature
 		if (pinnedTooltip && pinnedTooltip.key === picked.key) {
 			pinnedTooltip = null;
+			activeHighlight = null;
+			graphError = null;
 			return;
 		}
+
+		// Switching to a different feature clears any previous cohort/trace
+		activeHighlight = null;
+		graphError = null;
 
 		// Resolve map-space anchor coordinate so the tooltip pans with the map
 		let anchorCoord: [number, number];
@@ -608,6 +825,9 @@
 			y: info.y + initialOffsetY
 		};
 		hoverTooltip = null;
+		if (picked.type === 'pipe' && !isPopoutOpen) {
+			isInspectorOpen = true;
+		}
 	}
 
 	function handleTooltipDrag(dx: number, dy: number) {
@@ -747,9 +967,10 @@
 			const unknownMidYear = (yearRange[0] + yearRange[1]) / 2;
 
 			const hasSelectedPipe = Boolean(
-				pinnedTooltip?.type === 'pipe' && pinnedTooltip.highlight?.path.length
+				(pinnedTooltip?.type === 'pipe' && pinnedTooltip.highlight?.path.length) ||
+				activeHighlight !== null
 			);
-			const pipeLayerOpacity = hasSelectedPipe ? 0.28 : 1;
+			const pipeLayerOpacity = activeHighlight ? 0.22 : hasSelectedPipe ? 0.28 : 1;
 
 			activeLayers.push(
 				new TileLayer<ParsedSbufTile | null>({
@@ -766,7 +987,20 @@
 					getTileData: async (tile) => {
 						const { x, y, z } = tile.index;
 						if (idx.hasTile && !idx.hasTile(z, x, y)) return null;
-						return pack.getTile(z, x, y, meta.schema, tile.signal, 4096);
+						const parsed = await pack.getTile(z, x, y, meta.schema, tile.signal, 4096);
+						if (parsed) {
+							// Register tile BEFORE incrementing tileLoadVersion so cohort/trace
+							// overlays immediately see newly arrived tiles without waiting for pan/zoom
+							layerTileMap[`${z}/${x}/${y}`] = { tile: parsed, z };
+							tileLoadVersion += 1;
+						}
+						return parsed;
+					},
+
+					onTileUnload: (tile) => {
+						const { x, y, z } = tile.index;
+						delete layerTileMap[`${z}/${x}/${y}`];
+						delete sublayerToTileKey[`${tile.id}-path`];
 					},
 
 					renderSubLayers: (props) => {
@@ -822,7 +1056,10 @@
 							]
 						});
 
-						layerTileMap[pathLayer.id] = data;
+						const { x, y, z } = props.tile.index;
+						const tileKey = `${z}/${x}/${y}`;
+						layerTileMap[tileKey] = { tile: data, z };
+						sublayerToTileKey[pathLayer.id] = tileKey;
 						return pathLayer;
 					},
 
@@ -839,6 +1076,148 @@
 					}
 				})
 			);
+
+			// Highlight overlay for active Connected Cohort or Upstream/Downstream Gravity Trace
+			if (activeHighlight && activeHighlight.matchedSegmentIds.size > 0) {
+				void tileLoadVersion;
+				const matched = activeHighlight.matchedSegmentIds;
+				const loadedEntries = Object.values(layerTileMap);
+				const targetZ = Math.max(pack.minZoom, Math.min(currentActiveZoom, pack.maxZoom));
+
+				const isBetterZoom = (candZ: number, prevZ: number | undefined): boolean => {
+					if (prevZ === undefined) return true;
+					const candOk = candZ <= targetZ;
+					const prevOk = prevZ <= targetZ;
+					if (candOk !== prevOk) return candOk;
+					return candOk ? candZ > prevZ : candZ < prevZ;
+				};
+
+				// Track the best loaded zoom level per segment_id (preferring highest z <= targetZ)
+				// so coarse tiles never ghost alongside crisp tiles and stale zoomed-in cache entries
+				// never mask current-zoom tiles after zooming out.
+				const bestZBySegment: Record<number, number> = {};
+				const seenForZoom = new WeakSet<ParsedSbufTile>();
+				for (const entry of loadedEntries) {
+					if (seenForZoom.has(entry.tile)) continue;
+					seenForZoom.add(entry.tile);
+					for (let i = 0; i < entry.tile.featureCount; i++) {
+						const segId = entry.tile.getUint32(i, 'segment_id');
+						if (!matched.has(segId)) continue;
+						if (isBetterZoom(entry.z, bestZBySegment[segId])) {
+							bestZBySegment[segId] = entry.z;
+						}
+					}
+				}
+
+				const tracePaths: { path: [number, number][] }[] = [];
+				const seenTiles = new WeakSet<ParsedSbufTile>();
+
+				for (const entry of loadedEntries) {
+					const tile = entry.tile;
+					if (seenTiles.has(tile)) continue;
+					seenTiles.add(tile);
+					for (let i = 0; i < tile.featureCount; i++) {
+						const segId = tile.getUint32(i, 'segment_id');
+						if (!matched.has(segId)) continue;
+						if (bestZBySegment[segId] !== entry.z) continue;
+						const vStart = tile.startIndices[i];
+						const vEnd = i + 1 < tile.featureCount ? tile.startIndices[i + 1] : tile.vertexCount;
+						const path: [number, number][] = [];
+						for (let v = vStart; v < vEnd; v++) {
+							path.push([tile.coordinates[v * 2], tile.coordinates[v * 2 + 1]]);
+						}
+						if (path.length >= 2) tracePaths.push({ path });
+					}
+				}
+
+				if (tracePaths.length > 0) {
+					const [tr, tg, tb]: [number, number, number] =
+						activeHighlight.mode === 'upstream'
+							? [56, 189, 248] // sky-400
+							: activeHighlight.mode === 'downstream'
+								? [251, 191, 36] // amber-400
+								: [52, 211, 153]; // emerald-400
+
+					activeLayers.push(
+						new PathLayer<{ path: [number, number][] }>({
+							id: 'network-trace-glow-outer',
+							data: tracePaths,
+							getPath: (d) => d.path,
+							getColor: [tr, tg, tb, 48],
+							getWidth: 7,
+							widthUnits: 'pixels',
+							capRounded: false,
+							jointRounded: true,
+							pickable: false
+						}),
+						new PathLayer<{ path: [number, number][] }>({
+							id: 'network-trace-core',
+							data: tracePaths,
+							getPath: (d) => d.path,
+							getColor: [tr, tg, tb, 255],
+							getWidth: 3,
+							widthUnits: 'pixels',
+							capRounded: true,
+							jointRounded: true,
+							pickable: false
+						})
+					);
+				}
+
+				// Highlight hovered pipe row from the Connected Pipes tree
+				if (hoveredCohortSegmentId !== null) {
+					const targetSeg = hoveredCohortSegmentId;
+					const bestZ = bestZBySegment[targetSeg];
+					if (bestZ !== undefined) {
+						const hoverPaths: { path: [number, number][] }[] = [];
+						const seenHoverTiles = new WeakSet<ParsedSbufTile>();
+						for (const entry of loadedEntries) {
+							if (entry.z !== bestZ) continue;
+							const tile = entry.tile;
+							if (seenHoverTiles.has(tile)) continue;
+							seenHoverTiles.add(tile);
+							for (let i = 0; i < tile.featureCount; i++) {
+								if (tile.getUint32(i, 'segment_id') !== targetSeg) continue;
+								const vStart = tile.startIndices[i];
+								const vEnd =
+									i + 1 < tile.featureCount ? tile.startIndices[i + 1] : tile.vertexCount;
+								const path: [number, number][] = [];
+								for (let v = vStart; v < vEnd; v++) {
+									path.push([tile.coordinates[v * 2], tile.coordinates[v * 2 + 1]]);
+								}
+								if (path.length >= 2) hoverPaths.push({ path });
+							}
+						}
+
+						if (hoverPaths.length > 0) {
+							activeLayers.push(
+								new PathLayer<{ path: [number, number][] }>({
+									id: 'hovered-cohort-pipe-glow',
+									data: hoverPaths,
+									getPath: (d) => d.path,
+									getColor: [56, 189, 248, 120],
+									getWidth: 12,
+									widthUnits: 'pixels',
+									capRounded: false,
+									jointRounded: true,
+									pickable: false
+								}),
+								new PathLayer<{ path: [number, number][] }>({
+									id: 'hovered-cohort-pipe-core',
+									data: hoverPaths,
+									getPath: (d) => d.path,
+									getColor: [255, 255, 255, 255],
+									getWidth: 4.5,
+									widthUnits: 'pixels',
+									capRounded: true,
+									jointRounded: true,
+									pickable: false
+								})
+							);
+						}
+					}
+				}
+			}
 
 			// Multi-stop neon glow for the selected (pinned) pipe in its active color
 			if (pinnedTooltip?.type === 'pipe' && pinnedTooltip.highlight?.path.length) {
@@ -1013,29 +1392,56 @@
 		style="cursor: {isHoveringFeature ? 'pointer' : ''};"
 	></canvas>
 
-	{#if activeTooltip}
-		{#if activeTooltip.type === 'leak'}
+	{#if hoverTooltip}
+		{#if hoverTooltip.type === 'leak'}
 			<MapTooltip
-				x={activeTooltip.x}
-				y={activeTooltip.y}
+				x={hoverTooltip.x}
+				y={hoverTooltip.y}
 				type="leak"
-				data={activeTooltip.data}
-				pinned={pinnedTooltip !== null}
-				onClose={() => (pinnedTooltip = null)}
-				onDrag={handleTooltipDrag}
+				data={hoverTooltip.data}
+				pinned={false}
 			/>
 		{:else}
 			<MapTooltip
-				x={activeTooltip.x}
-				y={activeTooltip.y}
+				x={hoverTooltip.x}
+				y={hoverTooltip.y}
 				type="pipe"
-				data={activeTooltip.data}
-				pinned={pinnedTooltip !== null}
-				onClose={() => (pinnedTooltip = null)}
-				onDrag={handleTooltipDrag}
+				data={hoverTooltip.data}
+				pinned={false}
 			/>
 		{/if}
+	{:else if pinnedTooltip?.type === 'leak'}
+		<MapTooltip
+			x={pinnedTooltip.x}
+			y={pinnedTooltip.y}
+			type="leak"
+			data={pinnedTooltip.data}
+			pinned={true}
+			onClose={() => (pinnedTooltip = null)}
+			onDrag={handleTooltipDrag}
+		/>
 	{/if}
+
+	<InspectorPanel
+		bind:open={isInspectorOpen}
+		bind:width={inspectorWidth}
+		bind:isResizing={isInspectorResizing}
+		pipe={pinnedTooltip?.type === 'pipe' ? pinnedTooltip.data : null}
+		highlight={activeHighlight}
+		{taxonomy}
+		hasPartitionGraph={pinnedGraphEntry !== null}
+		isDirectedGraph={pinnedGraphEntry?.directed ?? false}
+		{isLoadingGraph}
+		{graphError}
+		{cohortOptions}
+		onChangeCohortOptions={handleChangeCohortOptions}
+		onSelectCohort={() => void executeCohortSelection()}
+		onTraceUpstream={() => void executeGravityTrace('upstream')}
+		onTraceDownstream={() => void executeGravityTrace('downstream')}
+		onClearSelection={clearNetworkHighlight}
+		onPopOut={handlePopOutInspector}
+		onHoverSegment={(segmentId) => (hoveredCohortSegmentId = segmentId)}
+	/>
 
 	{#if locationError}
 		<div
@@ -1071,7 +1477,13 @@
 		</div>
 	{/if}
 
-	<div class="absolute right-6 bottom-12 z-20 hidden items-center gap-3 sm:flex">
+	<div
+		class={[
+			'absolute bottom-12 z-20 hidden items-center gap-3 sm:flex',
+			isInspectorResizing ? '' : 'transition-all duration-200'
+		]}
+		style="right: {isInspectorOpen ? inspectorWidth + 28 : 24}px;"
+	>
 		<button
 			type="button"
 			onclick={() => onOpenSearch?.()}

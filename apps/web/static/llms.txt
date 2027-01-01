@@ -1,6 +1,6 @@
 # Wellies (`https://wellies.app`)
 
-> Independent, open-source New Zealand municipal 3-waters (Potable, Stormwater, Wastewater) infrastructure platform — zero-copy binary spatial tiles (`.sbufpack` / `.sbuf` v3 / `.sidx`), in-memory OLAP aggregate cube (`.sagg`), WebGL Deck.gl renderer, and Cloudflare R2 edge proxy.
+> Independent, open-source New Zealand municipal 3-waters (Potable, Stormwater, Wastewater) infrastructure platform — zero-copy binary spatial tiles (`.sbufpack` / `.sbuf` v3 / `.sidx`), in-memory OLAP aggregate cube (`.sagg`), client-side WASM network topology tracing (`.graph.bin` via `@cosmkiwi/edge-spatial-wasm`), WebGL Deck.gl renderer, and Cloudflare R2 edge proxy.
 
 - **Live App:** https://wellies.app
 - **Edge Data Proxy:** https://data.wellies.app
@@ -28,6 +28,8 @@ All spatial assets are published atomically by **Kea** to Cloudflare R2 (`wellie
   - `aggregates`: `aggregates_<hash>.sagg` — compact binary OLAP cube (~345 KB) grouped by `(network_id, system_type, network_hierarchy, material_category, install_year)`
   - `aggregates_meta`: `aggregates_<hash>.json` — cube column layout & row count
   - `grid`: `grid_<hash>.sidx` — Morton-coded RLE spatial tile existence index
+  - `graphs[]`: per-partition `graphs/part_network_id_<n>__system_type_<s>_<hash>.graph.bin` — lazy-loaded `CKGR` v1 CSR topology archives (`Content-Encoding: gzip`, `directed`, `segment_id_base`, `node_count`, `edge_count`) powering `< 1 ms` upstream/downstream gravity traces and connected renewal cohort selection in `@cosmkiwi/edge-spatial-wasm`
+  - `segments_parquet`: `wellies_segments_<hash>.parquet` — enriched super-segment attribute & network metrics table for offline / analytical workflows
 
 ### 2. Content-Hashed Artifacts (`GET` / `HEAD`)
 - **Caching:** `Cache-Control: public, max-age=31536000, immutable`.

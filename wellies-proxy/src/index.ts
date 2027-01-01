@@ -139,6 +139,14 @@ export default {
 			headers.set('Content-Length', String(bodyObject.size));
 		}
 
-		return new Response(bodyObject.body, { status, headers });
+		const responseInit: ResponseInit & { encodeBody?: 'automatic' | 'manual' } = {
+			status,
+			headers
+		};
+		if (headers.has('Content-Encoding')) {
+			responseInit.encodeBody = 'manual';
+		}
+
+		return new Response(bodyObject.body, responseInit);
 	}
 };
