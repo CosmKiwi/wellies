@@ -41,9 +41,9 @@ wellies/
 │       │   │   └── +page.svelte    # Root state, HUD, Map/Analytics views, top-level modals
 │       │   └── lib/
 │       │       ├── constants.ts    # Shared MIN_INSTALL_YEAR / CURRENT_YEAR / MAX_INSTALL_YEAR
-│       │       ├── data-pipeline.ts# Legacy Apache Arrow IPC loader (active leaks / job_status)
 │       │       ├── loaders/
 │       │       │   ├── manifest.ts     # manifest.json loader & dev/prod host resolution
+│       │       │   ├── basemaps.ts     # LINZ Aerial availability & tile URL resolver
 │       │       │   ├── sbufpack.ts     # .sbufpack v1 HTTP 206 Range archive client
 │       │       │   ├── sbuf.ts         # .sbuf v3 zero-copy binary tile decoder
 │       │       │   ├── spatialGrid.ts  # .sidx Morton-coded RLE spatial tile index
@@ -105,16 +105,13 @@ A compact Morton-coded run-length-encoded directory (`SIDX`) queried before tile
 * **Histogram Decoupling:** The install-year histogram is accumulated across all matching dimensional rows *before* applying `yearRange`, keeping the full distribution visible behind the slider's `clip-path` highlight while KPI totals reflect the active year range.
 * **Source Freshness:** `getNetworkSystemFreshness()` scans the cube in one pass to compute per-network, per-system latest install dates (with defensive bounds checks against bogus future GIS dates and fallback to `install_year`).
 
-### 3.6 Legacy Active Leaks Stream (`data-pipeline.ts`)
-Active leaks (`job_status`) are still loaded from `https://data.wellies.app` as a gzipped Apache Arrow IPC point stream (`DecompressionStream('gzip')` + `apache-arrow` `tableFromIPC`, supporting multi-chunk vectors and deduplicated manifest fetches) and rendered in a `ScatterplotLayer`. This is isolated to `data-pipeline.ts` so it can be migrated to `.sbuf` v3 point tiles or removed cleanly in the future.
-
 ---
 
 ## 4. Frontend Architecture (`apps/web`)
 
 ### 4.1 State Management (`routes/+page.svelte`)
 * Built in **Svelte 5 Runes mode** (`ssr = false`).
-* `+page.svelte` is the single source of truth for filters (`SvelteSet<number>` for `selectedNetworks`, `activeSystems`, `selectedHierarchies`, `selectedMaterialCategories`; `$state` for `yearRange`, `showUnknown`, `showLeaks`, `colorMode`), active view (`map` | `analytics`), and modals.
+* `+page.svelte` is the single source of truth for filters (`SvelteSet<number>` for `selectedNetworks`, `activeSystems`, `selectedHierarchies`, `selectedMaterialCategories`; `$state` for `yearRange`, `showUnknown`, `colorMode`, `basemap`), active view (`map` | `analytics`), and modals.
 * **Throttled Slider Propagation:** `yearRange` updates the `ControlPanel` KPIs and histogram immediately, while `mapYearRange` is throttled via `requestAnimationFrame` before flowing into `<Map>`.
 * **Persistent WebGL Viewport:** `<Map>` stays mounted (`hidden` via CSS when switching to Analytics) so the WebGL context and loaded tile cache are never torn down.
 * **Top-Level Modal Stacking:** `AddressSearchModal` and `DisclaimerModal` mount at the root of `+page.svelte` at `z-[100]`, outside `<Map>`'s `z-0` stacking context, so overlays always render above `ControlPanel` (`z-[20]`) and the view switcher HUD (`z-40`).

@@ -17,7 +17,7 @@ View the live app here: <a href="https://wellies.app">https://wellies.app</a>
 Wellies uses a zero-copy binary spatial pipeline paired with a client-side WebGL renderer and OLAP aggregate cube (see [ARCHITECTURE.md](./ARCHITECTURE.md) for the full technical design):
 
 * **Frontend (`apps/web`)**: [Svelte 5](https://svelte.dev/) + [SvelteKit](https://kit.svelte.dev/) + [Tailwind CSS v4](https://tailwindcss.com/)
-* **Rendering**: [Deck.gl 9](https://deck.gl/) (WebGL binary `PathLayer` / `TileLayer` / `ScatterplotLayer`) over [MapLibre GL JS](https://maplibre.org/)
+* **Rendering**: [Deck.gl 10](https://deck.gl/) (WebGPU by default with WebGL2 fallback; binary `PathLayer` / `TileLayer` / `BitmapLayer` / `ScatterplotLayer`) over [MapLibre GL JS](https://maplibre.org/) & LINZ Aerial Imagery
 * **Address Search**: [`@cosmkiwi/nz-address-svelte`](https://github.com/CosmKiwi/nz-address) (`mode="edge"`, 0 KB client index download, `Ctrl/Cmd+K`)
 * **Spatial Formats** (compiled by the companion **Kea** Polars/Bun ETL pipeline):
   * `.sbufpack` v1 — Single HTTP `Range`-request tile archive with sorted Morton-key directory and per-tile gzip
@@ -73,7 +73,7 @@ bun run proxy:deploy  # Deploy wellies-proxy to Cloudflare Workers
 
 * **Infrastructure Data**: Publicly available GIS datasets published by New Zealand municipal councils and water authorities (under CC BY 4.0, NZGOAL, or each authority's published open-data terms). All source data remains the property of the respective authority.
 * **Address Search**: Contains data sourced from [Land Information New Zealand (LINZ)](https://data.linz.govt.nz/layer/123113-nz-addresses/) (NZ Addresses, Layer 123113), licensed under CC BY 4.0, Crown Copyright, powered by [`@cosmkiwi/nz-address`](https://github.com/CosmKiwi/nz-address).
-* **Basemaps**: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, styled by [CARTO](https://carto.com/attributions).
+* **Basemaps**: Aerial imagery © [Toitū Te Whenua Land Information New Zealand (LINZ)](https://basemaps.linz.govt.nz/) (CC BY 4.0); Dark vector basemap © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, styled by [CARTO](https://carto.com/attributions).
 
 ## Disclaimer & Data Accuracy
 

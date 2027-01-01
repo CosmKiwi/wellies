@@ -1,5 +1,15 @@
-import { env, SELF } from 'cloudflare:test';
-import { describe, it, expect } from 'vitest';
+import { env, fetchMock, SELF } from 'cloudflare:test';
+import { afterEach, beforeAll, describe, it, expect } from 'vitest';
+import worker from '../src/index';
+
+beforeAll(() => {
+	fetchMock.activate();
+	fetchMock.disableNetConnect();
+});
+
+afterEach(() => {
+	fetchMock.assertNoPendingInterceptors();
+});
 
 describe('wellies-proxy worker', () => {
 	it('returns active status on root path', async () => {
@@ -104,5 +114,93 @@ describe('wellies-proxy worker', () => {
 		expect(new Uint8Array(await response.arrayBuffer())).toEqual(
 			new Uint8Array([0x50, 0x41, 0x52, 0x31])
 		);
+	});
+
+	it('reports linzAerial: false from /basemaps/status when LINZ_BASEMAPS_KEY is unset', async () => {
+		const response = await SELF.fetch('https://data.wellies.app/basemaps/status', {
+			headers: { Origin: 'https://wellies.app' }
+		});
+		expect(response.status).toBe(200);
+		expect(response.headers.get('Cache-Control')).toBe('public, max-age=300');
+		expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://wellies.app');
+		expect(await response.json()).toEqual({ linzAerial: false });
+	});
+
+	it('reports linzAerial: true from /basemaps/status when LINZ_BASEMAPS_KEY is configured', async () => {
+		const req = new Request('https://data.wellies.app/basemaps/status', {
+			headers: { Origin: 'https://wellies.app' }
+		});
+		const response = await worker.fetch(req, { ...env, LINZ_BASEMAPS_KEY: 'test-linz-key' });
+		expect(response.status).toBe(200);
+		expect(response.headers.get('Cache-Control')).toBe('public, max-age=300');
+		expect(await response.json()).toEqual({ linzAerial: true });
+	});
+
+	it('returns 503 on /basemaps/linz/aerial when LINZ_BASEMAPS_KEY is unset', async () => {
+		const response = await SELF.fetch('https://data.wellies.app/basemaps/linz/aerial/12/4036/2571.webp', {
+			headers: { Origin: 'https://wellies.app' }
+		});
+		expect(response.status).toBe(503);
+		expect(response.headers.get('Cache-Control')).toBe('no-store');
+		expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://wellies.app');
+	});
+
+	it('rejects out-of-range or malformed LINZ aerial tile coordinates with 400', async () => {
+		const outOfBounds = await SELF.fetch('https://data.wellies.app/basemaps/linz/aerial/2/4/0.webp');
+		expect(outOfBounds.status).toBe(400);
+		expect(outOfBounds.headers.get('Cache-Control')).toBe('no-store');
+
+		const badZoom = await SELF.fetch('https://data.wellies.app/basemaps/linz/aerial/23/0/0.webp');
+		expect(badZoom.status).toBe(400);
+
+		const badExt = await SELF.fetch('https://data.wellies.app/basemaps/linz/aerial/10/1/1.png');
+		expect(badExt.status).toBe(400);
+	});
+
+	it('proxies valid LINZ aerial tiles with 7-day cache and CORS', async () => {
+		const webpStub = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00]);
+		fetchMock
+			.get('https://basemaps.linz.govt.nz')
+			.intercept({
+				path: '/v1/tiles/aerial/WebMercatorQuad/12/4036/2571.webp?api=test-linz-key',
+				method: 'GET',
+				headers: {
+					referer: 'https://wellies.app/'
+				}
+			})
+			.reply(200, webpStub, {
+				headers: {
+					'Content-Type': 'image/webp',
+					ETag: '"linz-etag-1"'
+				}
+			});
+
+		const req = new Request('https://data.wellies.app/basemaps/linz/aerial/12/4036/2571.webp', {
+			headers: { Origin: 'https://wellies.app' }
+		});
+		const response = await worker.fetch(req, { ...env, LINZ_BASEMAPS_KEY: 'test-linz-key' });
+		expect(response.status).toBe(200);
+		expect(response.headers.get('Content-Type')).toBe('image/webp');
+		expect(response.headers.get('Cache-Control')).toBe('public, max-age=604800');
+		expect(response.headers.get('ETag')).toBe('"linz-etag-1"');
+		expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://wellies.app');
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(webpStub);
+	});
+
+	it('does not cache transient LINZ upstream 429 or 5xx errors', async () => {
+		fetchMock
+			.get('https://basemaps.linz.govt.nz')
+			.intercept({
+				path: '/v1/tiles/aerial/WebMercatorQuad/12/4036/2572.webp?api=test-linz-key',
+				method: 'GET'
+			})
+			.reply(429, 'Too Many Requests');
+
+		const req = new Request('https://data.wellies.app/basemaps/linz/aerial/12/4036/2572.webp', {
+			headers: { Origin: 'https://wellies.app' }
+		});
+		const response = await worker.fetch(req, { ...env, LINZ_BASEMAPS_KEY: 'test-linz-key' });
+		expect(response.status).toBe(429);
+		expect(response.headers.get('Cache-Control')).toBe('no-store');
 	});
 });

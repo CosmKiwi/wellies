@@ -1,5 +1,14 @@
 export interface Env {
 	WELLIES_BUCKET: R2Bucket;
+	LINZ_BASEMAPS_KEY?: string;
+}
+
+const LINZ_AERIAL_ROUTE_RE = /^basemaps\/linz\/aerial\/(\d+)\/(\d+)\/(\d+)\.webp$/;
+const LINZ_AERIAL_MAX_ZOOM = 22;
+
+function attachSecurityHeaders(headers: Headers) {
+	headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+	headers.set('X-Content-Type-Options', 'nosniff');
 }
 
 function isAllowedOrigin(origin: string): boolean {
@@ -90,6 +99,101 @@ export default {
 		}
 
 		const isHead = request.method === 'HEAD';
+
+		if (objectName === 'basemaps/status') {
+			const body = JSON.stringify({ linzAerial: Boolean(env.LINZ_BASEMAPS_KEY) });
+			const headers = new Headers();
+			attachCors(headers, request);
+			attachSecurityHeaders(headers);
+			headers.set('Content-Type', 'application/json; charset=utf-8');
+			headers.set('Cache-Control', 'public, max-age=300');
+			headers.set('Content-Length', String(new TextEncoder().encode(body).byteLength));
+			return new Response(isHead ? null : body, { status: 200, headers });
+		}
+
+		if (objectName.startsWith('basemaps/linz/aerial/')) {
+			const match = LINZ_AERIAL_ROUTE_RE.exec(objectName);
+			if (!match) {
+				const headers = new Headers();
+				attachCors(headers, request);
+				attachSecurityHeaders(headers);
+				headers.set('Cache-Control', 'no-store');
+				return new Response('Bad Request', { status: 400, headers });
+			}
+
+			const z = Number(match[1]);
+			const x = Number(match[2]);
+			const y = Number(match[3]);
+			const maxCoord = 2 ** z;
+			if (
+				!Number.isInteger(z) ||
+				z < 0 ||
+				z > LINZ_AERIAL_MAX_ZOOM ||
+				!Number.isInteger(x) ||
+				!Number.isInteger(y) ||
+				x < 0 ||
+				x >= maxCoord ||
+				y < 0 ||
+				y >= maxCoord
+			) {
+				const headers = new Headers();
+				attachCors(headers, request);
+				attachSecurityHeaders(headers);
+				headers.set('Cache-Control', 'no-store');
+				return new Response('Invalid tile coordinates', { status: 400, headers });
+			}
+
+			if (!env.LINZ_BASEMAPS_KEY) {
+				const headers = new Headers();
+				attachCors(headers, request);
+				attachSecurityHeaders(headers);
+				headers.set('Cache-Control', 'no-store');
+				return new Response('LINZ Basemaps key not configured', { status: 503, headers });
+			}
+
+			const upstreamUrl = `https://basemaps.linz.govt.nz/v1/tiles/aerial/WebMercatorQuad/${z}/${x}/${y}.webp?api=${encodeURIComponent(env.LINZ_BASEMAPS_KEY)}`;
+			const upstream = await fetch(upstreamUrl, {
+				method: isHead ? 'HEAD' : 'GET',
+				headers: {
+					Referer: 'https://wellies.app/'
+				},
+				cf: {
+					cacheEverything: true,
+					cacheTtlByStatus: {
+						'200-299': 604800,
+						'404': 3600,
+						'500-599': 0
+					}
+				}
+			});
+
+			const headers = new Headers();
+			attachCors(headers, request);
+			attachSecurityHeaders(headers);
+			headers.set(
+				'Content-Type',
+				upstream.headers.get('Content-Type') ||
+					(upstream.ok ? 'image/webp' : 'text/plain; charset=utf-8')
+			);
+			const etag = upstream.headers.get('ETag');
+			if (etag) {
+				headers.set('ETag', etag);
+			}
+
+			if (upstream.ok) {
+				headers.set('Cache-Control', 'public, max-age=604800');
+			} else if (upstream.status === 404) {
+				headers.set('Cache-Control', 'public, max-age=3600');
+			} else {
+				headers.set('Cache-Control', 'no-store');
+			}
+
+			return new Response(isHead ? null : upstream.body, {
+				status: upstream.status,
+				headers
+			});
+		}
+
 		const hasRange = !isHead && request.headers.has('Range');
 
 		const object = isHead

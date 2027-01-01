@@ -1,7 +1,7 @@
 <!-- apps/web/src/lib/components/Map.svelte -->
 <script lang="ts">
 	import { Deck, FlyToInterpolator, type Layer, type PickingInfo } from '@deck.gl/core';
-	import { PathLayer, ScatterplotLayer } from '@deck.gl/layers';
+	import { BitmapLayer, PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 	import { TileLayer } from '@deck.gl/geo-layers';
 	import {
 		DataFilterExtension,
@@ -12,7 +12,6 @@
 	import maplibregl from 'maplibre-gl';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { CURRENT_YEAR, MAX_INSTALL_YEAR, MIN_INSTALL_YEAR } from '$lib/constants';
-	import type { UtilityBinaryData } from '$lib/data-pipeline';
 	import {
 		getAssetManifestEntry,
 		resolveArtifactUrl,
@@ -34,12 +33,10 @@
 		type TileTaxonomy
 	} from '$lib/loaders/tileMetadata';
 	import { loadSpatialGridIndex, type SpatialGridIndex } from '$lib/loaders/spatialGrid';
+	import type { BasemapStyle } from '$lib/loaders/basemaps';
 	import type { ResolvedAddress } from '@cosmkiwi/nz-address-svelte';
-	import { Search, MapPin, X } from '@lucide/svelte';
-	import MapTooltip, {
-		type LeakTooltipData,
-		type PipeTooltipData
-	} from '$lib/components/MapTooltip.svelte';
+	import { Search, MapPin, X, Moon, Satellite } from '@lucide/svelte';
+	import MapTooltip, { type PipeTooltipData } from '$lib/components/MapTooltip.svelte';
 	import InspectorPanel from '$lib/components/InspectorPanel.svelte';
 	import {
 		buildInspectorSnapshot,
@@ -56,22 +53,13 @@
 		hierId: number;
 	}
 
-	type TooltipState =
-		| { key: string; x: number; y: number; type: 'leak'; data: LeakTooltipData }
-		| {
-				key: string;
-				x: number;
-				y: number;
-				type: 'pipe';
-				data: PipeTooltipData;
-				highlight?: SelectedPipeHighlight;
-		  };
-
-	type PinnedTooltipState = TooltipState & {
-		anchorCoord: [number, number];
-		offsetX: number;
-		offsetY: number;
-	};
+	interface TooltipState {
+		key: string;
+		x: number;
+		y: number;
+		data: PipeTooltipData;
+		highlight?: SelectedPipeHighlight;
+	}
 
 	interface TilePickingInfo extends PickingInfo {
 		tile?: { data?: ParsedSbufTile | null };
@@ -95,12 +83,6 @@
 		vertexFilters: Float32Array;
 	}
 
-	interface LeakRow {
-		status?: string;
-		priority?: string;
-		watertype?: string;
-	}
-
 	let {
 		selectedNetworks = new Set<number>(),
 		activeSystems = new Set([1, 2, 3]),
@@ -108,12 +90,13 @@
 		selectedMaterialCategories = new Set<number>(),
 		yearRange = [MIN_INSTALL_YEAR, MAX_INSTALL_YEAR],
 		showUnknown = true,
-		showLeaks = true,
 		colorMode = 'default',
 		taxonomy = null,
 		tileManifest = null,
-		jobStatusData = null,
 		selectedAddress = null,
+		basemap = $bindable<BasemapStyle>('dark'),
+		linzAerialUrl = null,
+		gpuBackend = $bindable<string | null>(null),
 		isLocating = $bindable(false),
 		isInspectorOpen = $bindable(false),
 		hasInspectorSelection = $bindable(false),
@@ -126,12 +109,13 @@
 		selectedMaterialCategories?: Set<number>;
 		yearRange?: [number, number];
 		showUnknown?: boolean;
-		showLeaks?: boolean;
 		colorMode?: string;
 		taxonomy?: TileTaxonomy | null;
 		tileManifest?: WelliesManifest | null;
-		jobStatusData?: UtilityBinaryData | null;
 		selectedAddress?: ResolvedAddress | null;
+		basemap?: BasemapStyle;
+		linzAerialUrl?: string | null;
+		gpuBackend?: string | null;
 		isLocating?: boolean;
 		isInspectorOpen?: boolean;
 		hasInspectorSelection?: boolean;
@@ -186,11 +170,11 @@
 	}
 
 	$effect(() => {
-		hasInspectorSelection = pinnedTooltip?.type === 'pipe' || activeHighlight !== null;
+		hasInspectorSelection = pinnedTooltip !== null || activeHighlight !== null;
 	});
 
 	let pinnedGraphEntry = $derived.by(() => {
-		if (!pinnedTooltip || pinnedTooltip.type !== 'pipe') return null;
+		if (!pinnedTooltip) return null;
 		return findPartitionGraphEntry(
 			tileManifest,
 			pinnedTooltip.data.netId,
@@ -199,7 +183,7 @@
 	});
 
 	async function executeCohortSelection(opts: CohortOptions = cohortOptions) {
-		if (!pinnedTooltip || pinnedTooltip.type !== 'pipe') return;
+		if (!pinnedTooltip) return;
 		const pipe = pinnedTooltip.data;
 		const entry = findPartitionGraphEntry(tileManifest, pipe.netId, pipe.sysId);
 		if (!entry || pipe.segmentId <= 0) return;
@@ -236,7 +220,7 @@
 	}
 
 	async function executeGravityTrace(direction: 'upstream' | 'downstream') {
-		if (!pinnedTooltip || pinnedTooltip.type !== 'pipe') return;
+		if (!pinnedTooltip) return;
 		const pipe = pinnedTooltip.data;
 		const entry = findPartitionGraphEntry(tileManifest, pipe.netId, pipe.sysId);
 		if (!entry || !entry.directed || pipe.segmentId <= 0) return;
@@ -263,7 +247,7 @@
 	function broadcastInspectorState() {
 		if (!syncChannel) return;
 		const payload = buildInspectorSnapshot({
-			pipe: pinnedTooltip?.type === 'pipe' ? pinnedTooltip.data : null,
+			pipe: pinnedTooltip?.data ?? null,
 			highlight: activeHighlight,
 			taxonomy,
 			hasPartitionGraph: pinnedGraphEntry !== null,
@@ -307,11 +291,12 @@
 
 	let activeZoom = $state(Math.floor(initialViewState.zoom));
 	let hoverTooltip = $state<TooltipState | null>(null);
-	let pinnedTooltip = $state<PinnedTooltipState | null>(null);
+	let pinnedTooltip = $state<TooltipState | null>(null);
 	let isHoveringFeature = $state(false);
 
 	let pickRafId: number | null = null;
 	let pendingPointer: { x: number; y: number } | null = null;
+	let pickSeq = 0;
 
 	onMount(async () => {
 		syncChannel = createInspectorSyncChannel();
@@ -446,6 +431,7 @@
 			filterKey: string;
 			unknownMidYear: number;
 			showUnknown: boolean;
+			dimFactor: number;
 			sysColors: Record<number, [number, number, number, number]>;
 			hierMap: Record<number, HierarchyLod>;
 		}
@@ -489,12 +475,16 @@
 					rgba = opts.sysColors[sys] || [59, 130, 246, 220];
 				}
 
+				const dim = opts.dimFactor;
+				const r = dim < 1 ? Math.round(rgba[0] * dim + 15 * (1 - dim)) : rgba[0];
+				const g = dim < 1 ? Math.round(rgba[1] * dim + 23 * (1 - dim)) : rgba[1];
+				const b = dim < 1 ? Math.round(rgba[2] * dim + 42 * (1 - dim)) : rgba[2];
 				for (let v = vStart; v < vEnd; v++) {
 					const idx = v * 4;
-					colors[idx] = rgba[0];
-					colors[idx + 1] = rgba[1];
-					colors[idx + 2] = rgba[2];
-					colors[idx + 3] = rgba[3];
+					colors[idx] = r;
+					colors[idx + 1] = g;
+					colors[idx + 2] = b;
+					colors[idx + 3] = 255;
 				}
 			}
 			cache.vertexColors = colors;
@@ -664,23 +654,6 @@
 
 		const featureKey = `${info.layer.id}:${info.index}`;
 
-		if (info.layer.id === 'job_status' && jobStatusData) {
-			const row = jobStatusData.table?.get(info.index) as LeakRow | null | undefined;
-			if (row) {
-				return {
-					key: featureKey,
-					x,
-					y,
-					type: 'leak',
-					data: {
-						status: row.status || 'Unknown',
-						priority: row.priority || 'NORMAL',
-						watertype: row.watertype || 'N/A'
-					}
-				};
-			}
-		}
-
 		const tileKey = sublayerToTileKey[info.layer.id];
 		const sbuf = info.tile?.data ?? (tileKey ? layerTileMap[tileKey]?.tile : undefined);
 		if (sbuf) {
@@ -731,7 +704,6 @@
 				key: featureKey,
 				x,
 				y,
-				type: 'pipe',
 				data: {
 					sysId,
 					netId,
@@ -767,14 +739,20 @@
 		return null;
 	}
 
-	function runPick(x: number, y: number) {
+	async function runPick(x: number, y: number) {
 		if (!deck) return;
+		const seq = ++pickSeq;
 
-		const info = deck.pickObject({ x, y, radius: 6 }) as TilePickingInfo | null;
-		const next = buildTooltipFromPick(info, x, y);
-		isHoveringFeature = next !== null;
-		if (!pinnedTooltip) {
-			hoverTooltip = next;
+		try {
+			const info = (await deck.pickObjectAsync({ x, y, radius: 6 })) as TilePickingInfo | null;
+			if (seq !== pickSeq) return;
+			const next = buildTooltipFromPick(info, x, y);
+			isHoveringFeature = next !== null;
+			if (!pinnedTooltip) {
+				hoverTooltip = next;
+			}
+		} catch {
+			// Ignore transient pick errors during device init or teardown
 		}
 	}
 
@@ -800,55 +778,11 @@
 		activeHighlight = null;
 		graphError = null;
 
-		// Resolve map-space anchor coordinate so the tooltip pans with the map
-		let anchorCoord: [number, number];
-		if (info.coordinate && info.coordinate.length >= 2) {
-			anchorCoord = [info.coordinate[0], info.coordinate[1]];
-		} else if (map) {
-			const lngLat = map.unproject([info.x, info.y]);
-			anchorCoord = [lngLat.lng, lngLat.lat];
-		} else {
-			anchorCoord = [initialViewState.longitude, initialViewState.latitude];
-		}
-
-		const initialOffsetX =
-			typeof window !== 'undefined' && info.x + 340 > window.innerWidth ? -320 : 16;
-		const initialOffsetY =
-			typeof window !== 'undefined' && info.y + 280 > window.innerHeight ? -260 : 16;
-
-		pinnedTooltip = {
-			...picked,
-			anchorCoord,
-			offsetX: initialOffsetX,
-			offsetY: initialOffsetY,
-			x: info.x + initialOffsetX,
-			y: info.y + initialOffsetY
-		};
+		pinnedTooltip = picked;
 		hoverTooltip = null;
-		if (picked.type === 'pipe' && !isPopoutOpen) {
+		if (!isPopoutOpen) {
 			isInspectorOpen = true;
 		}
-	}
-
-	function handleTooltipDrag(dx: number, dy: number) {
-		if (!pinnedTooltip) return;
-		pinnedTooltip = {
-			...pinnedTooltip,
-			offsetX: pinnedTooltip.offsetX + dx,
-			offsetY: pinnedTooltip.offsetY + dy,
-			x: pinnedTooltip.x + dx,
-			y: pinnedTooltip.y + dy
-		};
-	}
-
-	function syncPinnedTooltipPosition() {
-		if (!pinnedTooltip || !map) return;
-		const projected = map.project(pinnedTooltip.anchorCoord);
-		pinnedTooltip = {
-			...pinnedTooltip,
-			x: projected.x + pinnedTooltip.offsetX,
-			y: projected.y + pinnedTooltip.offsetY
-		};
 	}
 
 	function onPointerMove(e: MouseEvent) {
@@ -861,7 +795,7 @@
 			pickRafId = requestAnimationFrame(() => {
 				pickRafId = null;
 				if (pendingPointer) {
-					runPick(pendingPointer.x, pendingPointer.y);
+					void runPick(pendingPointer.x, pendingPointer.y);
 					pendingPointer = null;
 				}
 			});
@@ -869,6 +803,7 @@
 	}
 
 	function onPointerLeave() {
+		pickSeq += 1;
 		pendingPointer = null;
 		if (pickRafId !== null) {
 			cancelAnimationFrame(pickRafId);
@@ -890,8 +825,16 @@
 			zoom: initialViewState.zoom
 		});
 
+		const forceWebGL =
+			typeof window !== 'undefined' &&
+			new URLSearchParams(window.location.search).get('renderer') === 'webgl';
+
 		deck = new Deck({
 			canvas,
+			...(forceWebGL ? { deviceProps: { type: 'webgl' as const } } : {}),
+			onDeviceInitialized: (device) => {
+				gpuBackend = device.type;
+			},
 			initialViewState,
 			controller: true,
 			touchAction: 'none',
@@ -913,7 +856,6 @@
 					bearing: viewState.bearing,
 					pitch: viewState.pitch
 				});
-				syncPinnedTooltipPosition();
 			},
 			onInteractionStateChange: (interactionState) => {
 				if (!interactionState.inTransition && map) {
@@ -947,6 +889,40 @@
 
 		const activeLayers: Layer[] = [];
 		const currentActiveZoom = activeZoom;
+		const isAerial = basemap === 'aerial' && Boolean(linzAerialUrl);
+
+		if (isAerial && linzAerialUrl) {
+			activeLayers.push(
+				new TileLayer<ImageBitmap>({
+					id: 'basemap-linz-aerial',
+					data: linzAerialUrl,
+					minZoom: 0,
+					maxZoom: 22,
+					tileSize: 256,
+					extent: [165, -48, 179.5, -34],
+					lodStrategy: 'coverage',
+					refinementStrategy: 'best-available',
+					pickable: false,
+					renderSubLayers: (props) => {
+						const { data, ...restProps } = props;
+						if (!data) return null;
+						const [[west, south], [east, north]] = props.tile.boundingBox;
+						return new BitmapLayer(restProps, {
+							id: `${props.id}-bitmap`,
+							data: undefined,
+							image: data,
+							bounds: [west, south, east, north],
+							tintColor: [210, 210, 210],
+							desaturate: 0.15,
+							parameters: {
+								depthCompare: 'always',
+								depthWriteEnabled: false
+							}
+						});
+					}
+				})
+			);
+		}
 
 		if (tileMeta && gridIndex && packClient) {
 			const meta = tileMeta;
@@ -961,16 +937,15 @@
 			const hierSelKey = Array.from(selectedHierarchies).sort().join(',');
 			const matKey = Array.from(selectedMaterialCategories).sort().join(',');
 
-			const colorKey = `${colorMode}|${JSON.stringify(sysColors)}`;
+			const hasSelectedPipe = Boolean(
+				pinnedTooltip?.highlight?.path.length || activeHighlight !== null
+			);
+			const dimFactor = activeHighlight ? 0.28 : hasSelectedPipe ? 0.34 : 1;
+
+			const colorKey = `${colorMode}|${dimFactor}|${JSON.stringify(sysColors)}`;
 			const hierKey = JSON.stringify(hierMap);
 			const filterKey = `${currentActiveZoom}|${netKey}|${sysKey}|${hierSelKey}|${matKey}|${showUnknown}|${hierKey}`;
 			const unknownMidYear = (yearRange[0] + yearRange[1]) / 2;
-
-			const hasSelectedPipe = Boolean(
-				(pinnedTooltip?.type === 'pipe' && pinnedTooltip.highlight?.path.length) ||
-				activeHighlight !== null
-			);
-			const pipeLayerOpacity = activeHighlight ? 0.22 : hasSelectedPipe ? 0.28 : 1;
 
 			activeLayers.push(
 				new TileLayer<ParsedSbufTile | null>({
@@ -979,7 +954,7 @@
 					maxZoom: pack.maxZoom,
 					tileSize: 512,
 					debounceTime: 80,
-					opacity: pipeLayerOpacity,
+					lodStrategy: 'coverage',
 					refinementStrategy: 'best-available',
 					pickable: true,
 					autoHighlight: true,
@@ -1015,6 +990,7 @@
 							filterKey,
 							unknownMidYear,
 							showUnknown,
+							dimFactor,
 							sysColors,
 							hierMap
 						});
@@ -1038,9 +1014,11 @@
 							id: `${props.id}-path`,
 							data: layerData,
 							widthUnits: dp.widthUnits,
-							widthMinPixels: dp.widthMinPixels,
+							widthScale: isAerial ? 1.25 : 1,
+							widthMinPixels: isAerial ? Math.max(dp.widthMinPixels, 1.8) : dp.widthMinPixels,
 							capRounded: dp.capRounded,
 							jointRounded: dp.jointRounded,
+							antialiasing: true,
 							pickable: true,
 							autoHighlight: true,
 							highlightColor: dp.highlightColor,
@@ -1071,7 +1049,7 @@
 							yearRange[0],
 							yearRange[1],
 							dp,
-							pipeLayerOpacity
+							isAerial
 						]
 					}
 				})
@@ -1148,6 +1126,7 @@
 							widthUnits: 'pixels',
 							capRounded: false,
 							jointRounded: true,
+							antialiasing: true,
 							pickable: false
 						}),
 						new PathLayer<{ path: [number, number][] }>({
@@ -1159,6 +1138,7 @@
 							widthUnits: 'pixels',
 							capRounded: true,
 							jointRounded: true,
+							antialiasing: true,
 							pickable: false
 						})
 					);
@@ -1200,6 +1180,7 @@
 									widthUnits: 'pixels',
 									capRounded: false,
 									jointRounded: true,
+									antialiasing: true,
 									pickable: false
 								}),
 								new PathLayer<{ path: [number, number][] }>({
@@ -1211,6 +1192,7 @@
 									widthUnits: 'pixels',
 									capRounded: true,
 									jointRounded: true,
+									antialiasing: true,
 									pickable: false
 								})
 							);
@@ -1220,7 +1202,7 @@
 			}
 
 			// Multi-stop neon glow for the selected (pinned) pipe in its active color
-			if (pinnedTooltip?.type === 'pipe' && pinnedTooltip.highlight?.path.length) {
+			if (pinnedTooltip?.highlight?.path.length) {
 				const h = pinnedTooltip.highlight;
 				let rgba: [number, number, number, number];
 				if (colorMode === 'material') {
@@ -1244,6 +1226,7 @@
 						widthUnits: 'pixels',
 						capRounded: true,
 						jointRounded: true,
+						antialiasing: true,
 						pickable: false
 					}),
 					new PathLayer<{ path: [number, number][] }>({
@@ -1255,6 +1238,7 @@
 						widthUnits: 'pixels',
 						capRounded: true,
 						jointRounded: true,
+						antialiasing: true,
 						pickable: false
 					}),
 					new PathLayer<{ path: [number, number][] }>({
@@ -1266,74 +1250,11 @@
 						widthUnits: 'pixels',
 						capRounded: true,
 						jointRounded: true,
+						antialiasing: true,
 						pickable: false
 					})
 				);
 			}
-		}
-
-		if (jobStatusData && showLeaks) {
-			const leaks = jobStatusData;
-			const activeSystemNames: Record<string, boolean> = {
-				'Potable Water': activeSystems.has(1),
-				'Storm Water': activeSystems.has(2),
-				'Waste Water': activeSystems.has(3)
-			};
-
-			activeLayers.push(
-				new ScatterplotLayer({
-					id: 'job_status',
-					data: leaks,
-					radiusUnits: 'meters',
-					getRadius: 25,
-					radiusMinPixels: 4,
-					stroked: true,
-					getLineColor: [255, 255, 255, 200],
-					lineWidthMinPixels: 1,
-					pickable: true,
-					autoHighlight: true,
-
-					getFillColor: (_object, { index, target }) => {
-						const row = leaks.table.get(index) as LeakRow | null | undefined;
-						if (!row) return [100, 116, 139, 150];
-						const p = (row.priority || '').toLowerCase();
-						if (p === 'urgent') {
-							target[0] = 220;
-							target[1] = 38;
-							target[2] = 38;
-							target[3] = 220;
-						} else if (p === 'high') {
-							target[0] = 249;
-							target[1] = 115;
-							target[2] = 22;
-							target[3] = 220;
-						} else if (p === 'medium') {
-							target[0] = 234;
-							target[1] = 179;
-							target[2] = 8;
-							target[3] = 200;
-						} else {
-							target[0] = 100;
-							target[1] = 116;
-							target[2] = 139;
-							target[3] = 150;
-						}
-						return target as [number, number, number, number];
-					},
-
-					extensions: [new DataFilterExtension({ filterSize: 1 })],
-					getFilterValue: (_object: unknown, { index }: { index: number }) => {
-						const row = leaks.table.get(index) as LeakRow | null | undefined;
-						const wt = row?.watertype ?? '';
-						return activeSystemNames[wt] || wt === 'Not stated' ? 1 : 0;
-					},
-					filterRange: [1, 1],
-
-					updateTriggers: {
-						getFilterValue: [Array.from(activeSystems).sort().join(',')]
-					}
-				})
-			);
 		}
 
 		if (selectedAddress) {
@@ -1381,8 +1302,14 @@
 	}}
 />
 
-<div class="relative h-full w-full overflow-hidden bg-slate-900 select-none">
-	<div bind:this={mapContainer} class="pointer-events-none absolute inset-0 h-full w-full"></div>
+<div class="relative h-full w-full overflow-hidden bg-slate-950 select-none">
+	<div
+		bind:this={mapContainer}
+		class="pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-200 {basemap ===
+			'aerial' && linzAerialUrl
+			? 'opacity-0'
+			: 'opacity-100'}"
+	></div>
 
 	<canvas
 		bind:this={canvas}
@@ -1393,40 +1320,14 @@
 	></canvas>
 
 	{#if hoverTooltip}
-		{#if hoverTooltip.type === 'leak'}
-			<MapTooltip
-				x={hoverTooltip.x}
-				y={hoverTooltip.y}
-				type="leak"
-				data={hoverTooltip.data}
-				pinned={false}
-			/>
-		{:else}
-			<MapTooltip
-				x={hoverTooltip.x}
-				y={hoverTooltip.y}
-				type="pipe"
-				data={hoverTooltip.data}
-				pinned={false}
-			/>
-		{/if}
-	{:else if pinnedTooltip?.type === 'leak'}
-		<MapTooltip
-			x={pinnedTooltip.x}
-			y={pinnedTooltip.y}
-			type="leak"
-			data={pinnedTooltip.data}
-			pinned={true}
-			onClose={() => (pinnedTooltip = null)}
-			onDrag={handleTooltipDrag}
-		/>
+		<MapTooltip x={hoverTooltip.x} y={hoverTooltip.y} data={hoverTooltip.data} />
 	{/if}
 
 	<InspectorPanel
 		bind:open={isInspectorOpen}
 		bind:width={inspectorWidth}
 		bind:isResizing={isInspectorResizing}
-		pipe={pinnedTooltip?.type === 'pipe' ? pinnedTooltip.data : null}
+		pipe={pinnedTooltip?.data ?? null}
 		highlight={activeHighlight}
 		{taxonomy}
 		hasPartitionGraph={pinnedGraphEntry !== null}
@@ -1477,6 +1378,80 @@
 		</div>
 	{/if}
 
+	{#if linzAerialUrl}
+		<!-- Mobile Basemap Style Toggle & Attribution (top-left, clear of bottom sheet & top-right HUD) -->
+		<div class="absolute top-4 left-4 z-20 flex flex-col items-start gap-1.5 sm:hidden">
+			<div
+				class="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-950/80 p-1 shadow-2xl backdrop-blur-xl"
+				role="group"
+				aria-label="Map style"
+			>
+				<button
+					type="button"
+					onclick={() => (basemap = 'dark')}
+					class={[
+						'flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition-all',
+						basemap === 'dark'
+							? 'bg-slate-800 text-white shadow-sm'
+							: 'text-slate-400 hover:text-slate-200'
+					]}
+					title="Dark basemap"
+				>
+					<Moon class="h-3.5 w-3.5" />
+					<span>Dark</span>
+				</button>
+				<button
+					type="button"
+					onclick={() => (basemap = 'aerial')}
+					class={[
+						'flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition-all',
+						basemap === 'aerial'
+							? 'bg-blue-600 text-white shadow-sm shadow-blue-500/30'
+							: 'text-slate-400 hover:text-slate-200'
+					]}
+					title="LINZ Aerial Satellite imagery (CC BY 4.0)"
+				>
+					<Satellite class="h-3.5 w-3.5" />
+					<span>Aerial</span>
+				</button>
+			</div>
+
+			{#if basemap === 'aerial'}
+				<div
+					class="rounded-md border border-slate-800/80 bg-slate-950/75 px-2 py-0.5 text-[10px] text-slate-300 backdrop-blur-md"
+				>
+					Imagery ©
+					<a
+						href="https://basemaps.linz.govt.nz/"
+						target="_blank"
+						rel="noreferrer"
+						class="text-sky-400 hover:underline">LINZ</a
+					>
+					(CC BY 4.0)
+				</div>
+			{/if}
+		</div>
+	{/if}
+
+	{#if basemap === 'aerial' && linzAerialUrl}
+		<div
+			class={[
+				'absolute bottom-2 z-20 hidden rounded-md border border-slate-800/80 bg-slate-950/75 px-2 py-0.5 text-[10px] text-slate-300 backdrop-blur-md sm:block',
+				isInspectorResizing ? '' : 'transition-all duration-200'
+			]}
+			style="right: {isInspectorOpen ? inspectorWidth + 28 : 24}px;"
+		>
+			Imagery ©
+			<a
+				href="https://basemaps.linz.govt.nz/"
+				target="_blank"
+				rel="noreferrer"
+				class="text-sky-400 hover:underline">LINZ</a
+			>
+			(CC BY 4.0)
+		</div>
+	{/if}
+
 	<div
 		class={[
 			'absolute bottom-12 z-20 hidden items-center gap-3 sm:flex',
@@ -1484,6 +1459,43 @@
 		]}
 		style="right: {isInspectorOpen ? inspectorWidth + 28 : 24}px;"
 	>
+		{#if linzAerialUrl}
+			<div
+				class="flex items-center gap-1 rounded-full border border-slate-800 bg-slate-900/85 p-1 shadow-2xl backdrop-blur-xl"
+				role="group"
+				aria-label="Map style"
+			>
+				<button
+					type="button"
+					onclick={() => (basemap = 'dark')}
+					class={[
+						'flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold transition-all',
+						basemap === 'dark'
+							? 'bg-slate-800 text-white shadow-sm'
+							: 'text-slate-400 hover:text-slate-200'
+					]}
+					title="Dark vector basemap"
+				>
+					<Moon class="h-3.5 w-3.5" />
+					<span>Dark</span>
+				</button>
+				<button
+					type="button"
+					onclick={() => (basemap = 'aerial')}
+					class={[
+						'flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold transition-all',
+						basemap === 'aerial'
+							? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
+							: 'text-slate-400 hover:text-slate-200'
+					]}
+					title="LINZ Aerial Satellite imagery (CC BY 4.0)"
+				>
+					<Satellite class="h-3.5 w-3.5" />
+					<span>Aerial</span>
+				</button>
+			</div>
+		{/if}
+
 		<button
 			type="button"
 			onclick={() => onOpenSearch?.()}

@@ -1,6 +1,6 @@
 # Wellies (`https://wellies.app`)
 
-> Independent, open-source New Zealand municipal 3-waters (Potable, Stormwater, Wastewater) infrastructure platform — zero-copy binary spatial tiles (`.sbufpack` / `.sbuf` v3 / `.sidx`), in-memory OLAP aggregate cube (`.sagg`), client-side WASM network topology tracing (`.graph.bin` via `@cosmkiwi/edge-spatial-wasm`), WebGL Deck.gl renderer, and Cloudflare R2 edge proxy.
+> Independent, open-source New Zealand municipal 3-waters (Potable, Stormwater, Wastewater) infrastructure platform — zero-copy binary spatial tiles (`.sbufpack` / `.sbuf` v3 / `.sidx`), in-memory OLAP aggregate cube (`.sagg`), client-side WASM network topology tracing (`.graph.bin` via `@cosmkiwi/edge-spatial-wasm`), Deck.gl 10 WebGPU/WebGL2 renderer, LINZ Aerial imagery toggle, and Cloudflare R2 edge proxy.
 
 - **Live App:** https://wellies.app
 - **Edge Data Proxy:** https://data.wellies.app
@@ -40,5 +40,5 @@ All spatial assets are published atomically by **Kea** to Cloudflare R2 (`wellie
 ## Disclaimer & Attribution
 
 - **Independent & Educational Use Only:** Not affiliated with any council or water authority; not suitable for engineering design, excavation, or on-site decision-making.
-- **Data Licenses:** Publicly published NZ council 3-waters GIS datasets (CC BY 4.0, NZGOAL, or each authority's published open-data terms; all source data remains the property of the respective authority), LINZ NZ Addresses via `@cosmkiwi/nz-address` (CC BY 4.0, Crown Copyright), OpenStreetMap/CARTO basemap (ODbL).
+- **Data Licenses:** Publicly published NZ council 3-waters GIS datasets (CC BY 4.0, NZGOAL, or each authority's published open-data terms; all source data remains the property of the respective authority), LINZ NZ Addresses via `@cosmkiwi/nz-address` (CC BY 4.0, Crown Copyright), LINZ Aerial Imagery Basemaps (CC BY 4.0, Crown Copyright), OpenStreetMap/CARTO Dark basemap (ODbL).
 - **Code License:** MIT License (Copyright © 2026 CosmKiwi).

@@ -1,7 +1,7 @@
 {
 	"name": "web",
 	"private": true,
-	"version": "0.3.1",
+	"version": "0.3.2",
 	"type": "module",
 	"scripts": {
 		"dev": "vite dev",
@@ -45,13 +45,12 @@
 	"dependencies": {
 		"@cosmkiwi/edge-spatial-wasm": "^0.3.1",
 		"@cosmkiwi/nz-address-svelte": "^0.4.4",
-		"@deck.gl/core": "^9.4.3",
-		"@deck.gl/extensions": "^9.4.3",
-		"@deck.gl/geo-layers": "^9.4.3",
-		"@deck.gl/layers": "^9.4.3",
+		"@deck.gl/core": "^10.0.0",
+		"@deck.gl/extensions": "^10.0.0",
+		"@deck.gl/geo-layers": "^10.0.0",
+		"@deck.gl/layers": "^10.0.0",
 		"@tanstack/charts": "^1.6.1",
 		"@tanstack/svelte-table": "^9.3.8",
-		"apache-arrow": "^21.2.0",
 		"maplibre-gl": "^5.24.2"
 	}
 }

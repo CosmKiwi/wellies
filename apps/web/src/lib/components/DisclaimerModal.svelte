@@ -1,26 +1,25 @@
 <!-- apps/web/src/lib/components/DisclaimerModal.svelte -->
 <script lang="ts">
-	import type { LegacyManifest, LegacyManifestFileInfo } from '$lib/data-pipeline';
 	import type { WelliesManifest } from '$lib/loaders/manifest';
 	import type { SpatialAggregateCube } from '$lib/loaders/sagg';
 	import type { TileTaxonomy } from '$lib/loaders/tileMetadata';
 
 	interface Props {
 		open: boolean;
-		manifestData?: LegacyManifest | null;
 		tileManifest?: WelliesManifest | null;
 		cube?: SpatialAggregateCube | null;
 		taxonomy?: TileTaxonomy | null;
 		extractionDate?: string | null;
+		gpuBackend?: string | null;
 	}
 
 	let {
 		open = $bindable(false),
-		manifestData = null,
 		tileManifest = null,
 		cube = null,
 		taxonomy = null,
-		extractionDate = null
+		extractionDate = null,
+		gpuBackend = null
 	}: Props = $props();
 
 	function formatYmd(ymd: number | null, fallbackYear: number | null): string {
@@ -142,11 +141,6 @@
 	});
 
 	const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.2.0';
-
-	let jobStatusInfo = $derived.by(() => {
-		const info = manifestData?.['job_status'] as LegacyManifestFileInfo | undefined;
-		return info?.latest_file ? info : null;
-	});
 </script>
 
 {#if open}
@@ -230,7 +224,15 @@
 								>.
 							</li>
 							<li>
-								<strong class="text-slate-300">Basemaps:</strong> ©
+								<strong class="text-slate-300">Basemaps:</strong> Aerial satellite imagery ©
+								<a
+									href="https://basemaps.linz.govt.nz/"
+									target="_blank"
+									rel="noreferrer"
+									class="text-blue-400 hover:underline"
+									>Toitū Te Whenua Land Information New Zealand (LINZ)</a
+								>
+								(CC BY 4.0); Dark map ©
 								<a
 									href="https://www.openstreetmap.org/copyright"
 									target="_blank"
@@ -328,25 +330,6 @@
 								{/each}
 							</div>
 						{/if}
-
-						{#if jobStatusInfo}
-							<div
-								class="flex items-center justify-between rounded-lg border border-slate-800/80 bg-slate-950/40 px-3 py-2 text-[11px] text-slate-400"
-							>
-								<span class="text-slate-300">Active Leaks (Job Status):</span>
-								<span class="font-mono text-blue-400">
-									{jobStatusInfo.timestamp
-										? new Date(jobStatusInfo.timestamp).toLocaleString(undefined, {
-												year: 'numeric',
-												month: 'short',
-												day: 'numeric',
-												hour: 'numeric',
-												minute: '2-digit'
-											})
-										: 'Synced'}
-								</span>
-							</div>
-						{/if}
 					</div>
 
 					<div class="space-y-4 border-t border-slate-800 pt-4">
@@ -354,7 +337,13 @@
 							System Architecture
 						</h3>
 						<div class="grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] text-slate-400">
-							<div><span class="text-slate-300">Visuals:</span> WebGL & MapLibre</div>
+							<div>
+								<span class="text-slate-300">Visuals:</span> Deck.gl 10 ({gpuBackend === 'webgpu'
+									? 'WebGPU'
+									: gpuBackend === 'webgl'
+										? 'WebGL2'
+										: 'WebGPU / WebGL2'}) & MapLibre
+							</div>
 							<div><span class="text-slate-300">Pipeline:</span> Kea (@cosmkiwi/bun-polars)</div>
 							<div>
 								<span class="text-slate-300">Tile Format:</span> .sbufpack / .sbuf v3 & .sidx
