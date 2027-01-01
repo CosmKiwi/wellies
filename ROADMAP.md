@@ -26,7 +26,7 @@ Scaled Wellies to a national multi-council platform backed by zero-copy binary f
 
 ---
 
-## `v0.3.0` — Network Connectivity, Cohort Selection & `< 1 ms` Gravity Tracing (Current)
+## `v0.3.0` — Network Connectivity, Cohort Selection & `< 1 ms` Gravity Tracing (Shipped)
 
 Client-side network topology exploration powered by **`@cosmkiwi/edge-spatial-wasm`** and 27 lazy-loadable per-partition **`.graph.bin`** CSR archives (0 bytes on initial load, max-2 LRU WASM cache):
 
@@ -35,6 +35,14 @@ Client-side network topology exploration powered by **`@cosmkiwi/edge-spatial-wa
 - [x] Collapsible, horizontally resizable right-hand **Pipe Inspector** (`300–720px` drag handle, `localStorage` width persistence, selectable/copyable Asset IDs, topological Connected Pipes tree with hover-to-highlight on map and click-to-expand inline detail cards).
 - [x] **Dual-Screen Pop-Out Sync** (`/?popout=inspector`) via `BroadcastChannel` so the full-screen map runs on Monitor 1 while the Inspector & Connected Pipes tree stream live on Monitor 2.
 - [x] `wellies-proxy` pre-gzipped `graphs/*.graph.bin` pass-through (`encodeBody: 'manual'`) with Vitest coverage and zoom-aware Deck.gl highlight rendering.
+
+---
+
+## `v0.3.2` — Deck.gl v10 WebGPU Renderer & LINZ Aerial Imagery (Current)
+
+- [x] Upgraded `@deck.gl/*` to `^10.0.0` (WebGPU by default with automatic WebGL2 fallback, async picking via `pickObjectAsync`, analytic antialiasing on `PathLayer`, and `lodStrategy: 'coverage'` on `TileLayer`).
+- [x] Added gated **Dark ↔ LINZ Aerial Satellite (CC BY 4.0)** basemap toggle rendered via Deck.gl `TileLayer` + `BitmapLayer` (`tintColor` / `desaturate` contrast boost, zero tile flicker) backed by cached `wellies-proxy` routes (`/basemaps/status` + `/basemaps/linz/aerial/{z}/{x}/{y}.webp`) with automatic activation once `LINZ_BASEMAPS_KEY` is provisioned.
+- [x] Switched pipe rendering to fully opaque colors with opaque RGB selection dimming (eliminating overlapping cap/joint knots) and retired the legacy Apache Arrow active leaks loader (`data-pipeline.ts`).
 
 ---
 
@@ -59,9 +67,9 @@ Client-side network topology exploration powered by **`@cosmkiwi/edge-spatial-wa
 
 ---
 
-## `v0.5.0` — Phase 5a: `@cosmkiwi/spatial-gl` & LINZ Aerial/Topo
+## `v0.5.0` — Phase 5a: Direct GPU `.sbuf` Upload & LINZ Topo
 
-- [ ] Replace MapLibre GL + CARTO/OSM (ODbL) basemap with `@cosmkiwi/spatial-gl` and CC BY 4.0 **LINZ Aerial Imagery & Topo** `RasterLayer`.
+- [ ] Replace remaining MapLibre GL + CARTO/OSM (ODbL) Dark basemap dependency with native CC BY 4.0 **LINZ Topo / Vector Landbase** inside Deck.gl 10 (eliminating `maplibre-gl` from the client bundle).
 - [ ] Direct GPU `.sbuf` v3 vertex-buffer uploads, eliminating intermediate JS typed-array expansion overhead.
 
 ---

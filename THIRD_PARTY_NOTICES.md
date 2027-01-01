@@ -37,6 +37,5 @@ It incorporates or consumes the following third-party open data and open-source 
 - **MapLibre GL JS** (`maplibre-gl`) — BSD-3-Clause License.
 - **Tailwind CSS v4 & Lucide Icons** (`tailwindcss`, `@lucide/svelte`, `bits-ui`) — MIT / ISC Licenses.
 - **`@cosmkiwi/nz-address-svelte`** — MIT License.
-- **Apache Arrow JS** (`apache-arrow`, legacy active leaks loader) — Apache-2.0 License.
 - **Inter Variable Font** (`@fontsource-variable/inter`) — SIL Open Font License 1.1.
 - **Cloudflare Wrangler & Vitest** (`wrangler`, `vitest`, `@cloudflare/vitest-pool-workers`) — MIT / Apache-2.0 Licenses.

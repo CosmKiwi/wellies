@@ -23,8 +23,7 @@ wellies/
 │       │   ├── routes/                # +layout.svelte, +page.ts (ssr = false), +page.svelte
 │       │   └── lib/
 │       │       ├── constants.ts       # MIN_INSTALL_YEAR / CURRENT_YEAR / MAX_INSTALL_YEAR
-│       │       ├── data-pipeline.ts   # Legacy Apache Arrow loader (active leaks / job_status)
-│       │       ├── loaders/           # manifest.ts, sbufpack.ts, sbuf.ts, spatialGrid.ts, tileMetadata.ts, sagg.ts
+│       │       ├── loaders/           # manifest.ts, basemaps.ts, sbufpack.ts, sbuf.ts, spatialGrid.ts, tileMetadata.ts, sagg.ts
 │       │       └── components/        # Map, MapTooltip, ControlPanel, DualRangeSlider, AddressSearchModal, DisclaimerModal, analytics/*
 │       └── static/
 │           ├── llms.txt               # Machine-readable summary served at https://wellies.app/llms.txt
@@ -57,8 +56,6 @@ wellies/
    - Mount top-level modals (`AddressSearchModal`, `DisclaimerModal`) at `z-[100]` in `+page.svelte`, outside `<Map>`'s `z-0` stacking context.
 5. **Proxy Security (`wellies-proxy/src/index.ts`):**
    Validate CORS `Origin` via `new URL(origin)` (protocol + hostname), reject non-`GET`/`HEAD`/`OPTIONS` with `405`, block path traversal (`..`, `/.`, leading `.`) with `403`, and expose `Content-Range, Accept-Ranges, Content-Length, ETag`.
-6. **Silent Legacy Leaks Degradation (`data-pipeline.ts`):**
-   `job_status` is a legacy Apache Arrow stream; if omitted from `manifest.json` or unavailable, `fetchUtilityData()` must return `null` cleanly with zero UI errors.
 
 ---
 

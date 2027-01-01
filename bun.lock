@@ -20,7 +20,6 @@
         "@deck.gl/layers": "^10.0.0",
         "@tanstack/charts": "^1.6.1",
         "@tanstack/svelte-table": "^9.3.8",
-        "apache-arrow": "^21.2.0",
         "maplibre-gl": "^5.24.2",
       },
       "devDependencies": {

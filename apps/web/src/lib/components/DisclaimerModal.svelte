@@ -1,13 +1,11 @@
 <!-- apps/web/src/lib/components/DisclaimerModal.svelte -->
 <script lang="ts">
-	import type { LegacyManifest, LegacyManifestFileInfo } from '$lib/data-pipeline';
 	import type { WelliesManifest } from '$lib/loaders/manifest';
 	import type { SpatialAggregateCube } from '$lib/loaders/sagg';
 	import type { TileTaxonomy } from '$lib/loaders/tileMetadata';
 
 	interface Props {
 		open: boolean;
-		manifestData?: LegacyManifest | null;
 		tileManifest?: WelliesManifest | null;
 		cube?: SpatialAggregateCube | null;
 		taxonomy?: TileTaxonomy | null;
@@ -17,7 +15,6 @@
 
 	let {
 		open = $bindable(false),
-		manifestData = null,
 		tileManifest = null,
 		cube = null,
 		taxonomy = null,
@@ -144,11 +141,6 @@
 	});
 
 	const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.2.0';
-
-	let jobStatusInfo = $derived.by(() => {
-		const info = manifestData?.['job_status'] as LegacyManifestFileInfo | undefined;
-		return info?.latest_file ? info : null;
-	});
 </script>
 
 {#if open}
@@ -336,25 +328,6 @@
 									>{#if idx < pipelineHealthNote.unavailable.length - 1},
 									{/if}
 								{/each}
-							</div>
-						{/if}
-
-						{#if jobStatusInfo}
-							<div
-								class="flex items-center justify-between rounded-lg border border-slate-800/80 bg-slate-950/40 px-3 py-2 text-[11px] text-slate-400"
-							>
-								<span class="text-slate-300">Active Leaks (Job Status):</span>
-								<span class="font-mono text-blue-400">
-									{jobStatusInfo.timestamp
-										? new Date(jobStatusInfo.timestamp).toLocaleString(undefined, {
-												year: 'numeric',
-												month: 'short',
-												day: 'numeric',
-												hour: 'numeric',
-												minute: '2-digit'
-											})
-										: 'Synced'}
-								</span>
 							</div>
 						{/if}
 					</div>

@@ -12,7 +12,6 @@
 	import type { ResolvedAddress } from '@cosmkiwi/nz-address-svelte';
 	import { Map as MapIcon, BarChart3, Info, PanelRight } from '@lucide/svelte';
 	import { MAX_INSTALL_YEAR, MIN_INSTALL_YEAR } from '$lib/constants';
-	import type { LegacyManifest, UtilityBinaryData } from '$lib/data-pipeline';
 	import {
 		createInspectorSyncChannel,
 		deserializeHighlight,
@@ -63,7 +62,6 @@
 
 	let yearRange = $state<[number, number]>([MIN_INSTALL_YEAR, MAX_INSTALL_YEAR]);
 	let showUnknown = $state(true);
-	const showLeaks = false;
 	let colorMode = $state('default');
 	let showDisclaimer = $state(false);
 	let showAddressSearch = $state(false);
@@ -92,8 +90,6 @@
 		};
 	});
 
-	const jobStatusData: UtilityBinaryData | null = null;
-	const manifestData: LegacyManifest | null = null;
 	let extractionDate = $state<string | null>(null);
 	let tileManifest = $state<WelliesManifest | null>(null);
 	let tileMeta = $state<TileMetadataContext | null>(null);
@@ -368,11 +364,9 @@
 				{selectedMaterialCategories}
 				yearRange={mapYearRange}
 				{showUnknown}
-				{showLeaks}
 				{colorMode}
 				{taxonomy}
 				{tileManifest}
-				{jobStatusData}
 				{selectedAddress}
 				bind:basemap
 				{linzAerialUrl}
@@ -402,7 +396,6 @@
 		/>
 		<DisclaimerModal
 			bind:open={showDisclaimer}
-			{manifestData}
 			{tileManifest}
 			{cube}
 			{taxonomy}

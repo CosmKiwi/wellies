@@ -150,7 +150,7 @@ describe('wellies-proxy worker', () => {
 		expect(outOfBounds.status).toBe(400);
 		expect(outOfBounds.headers.get('Cache-Control')).toBe('no-store');
 
-		const badZoom = await SELF.fetch('https://data.wellies.app/basemaps/linz/aerial/22/0/0.webp');
+		const badZoom = await SELF.fetch('https://data.wellies.app/basemaps/linz/aerial/23/0/0.webp');
 		expect(badZoom.status).toBe(400);
 
 		const badExt = await SELF.fetch('https://data.wellies.app/basemaps/linz/aerial/10/1/1.png');
@@ -163,7 +163,10 @@ describe('wellies-proxy worker', () => {
 			.get('https://basemaps.linz.govt.nz')
 			.intercept({
 				path: '/v1/tiles/aerial/WebMercatorQuad/12/4036/2571.webp?api=test-linz-key',
-				method: 'GET'
+				method: 'GET',
+				headers: {
+					referer: 'https://wellies.app/'
+				}
 			})
 			.reply(200, webpStub, {
 				headers: {
