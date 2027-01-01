@@ -829,11 +829,28 @@
 			typeof window !== 'undefined' &&
 			new URLSearchParams(window.location.search).get('renderer') === 'webgl';
 
+		let maxTextureDim: number | null = null;
+		const syncSafeDevicePixels = () => {
+			if (!deck || !canvas || maxTextureDim === null) return;
+			const cw = canvas.clientWidth;
+			const ch = canvas.clientHeight;
+			if (cw <= 0 || ch <= 0) return;
+			const dpr = window.devicePixelRatio || 1;
+			const maxDim = Math.max(cw, ch);
+			// luma.gl v10 clamps drawing buffer width & height independently to maxTextureDimension2D;
+			// cap useDevicePixels proportionally so constrained WebGL contexts (e.g. LibreWolf RFP 2048px)
+			// preserve the exact CSS aspect ratio and stay pixel-locked to MapLibre & pointer picking.
+			const safeDpr = Math.min(dpr, maxTextureDim / maxDim);
+			deck.setProps({ useDevicePixels: safeDpr });
+		};
+
 		deck = new Deck({
 			canvas,
 			...(forceWebGL ? { deviceProps: { type: 'webgl' as const } } : {}),
 			onDeviceInitialized: (device) => {
 				gpuBackend = device.type;
+				maxTextureDim = device.limits?.maxTextureDimension2D ?? null;
+				syncSafeDevicePixels();
 			},
 			initialViewState,
 			controller: true,
@@ -868,7 +885,10 @@
 			layers: []
 		});
 
-		const resizeObserver = new ResizeObserver(() => map?.resize());
+		const resizeObserver = new ResizeObserver(() => {
+			map?.resize();
+			syncSafeDevicePixels();
+		});
 		resizeObserver.observe(mapContainer);
 
 		return () => {
